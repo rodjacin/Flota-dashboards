@@ -1331,6 +1331,7 @@ window._tarRender = function() {
     // WhatsApp copy button
     html += '<div style="display:flex;align-items:center;gap:10px;margin-bottom:12px">';
     html += '<button onclick="window._tarCopyWA()" id="tarWaBtn" style="display:inline-flex;align-items:center;gap:6px;border:1px solid #25D366;background:#25D366;color:#fff;font:inherit;font-size:12.5px;font-weight:650;padding:7px 14px;border-radius:9px;cursor:pointer">📋 Copiar para WhatsApp</button>';
+    html += '<button onclick="window._tarDownload()" style="display:inline-flex;align-items:center;gap:6px;border:1px solid #14A394;background:#14A394;color:#fff;font:inherit;font-size:12.5px;font-weight:650;padding:7px 14px;border-radius:9px;cursor:pointer">⤓ Descargar Excel</button>';
     html += '</div>';
 
     // Table
@@ -1459,6 +1460,209 @@ window._tarCopyWA = function() {
     try { document.execCommand('copy'); } catch(e) {}
     document.body.removeChild(ta); copy();
   });
+};
+
+window._tarDownload = function() {
+  var st = window._tarState;
+  if (!st || !st.restCodes || !st.restCodes.length) return;
+
+  function xe(s) { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+  function pct(n, tot) { return tot > 0 ? (n / tot) : 0; }
+  function fmtPct(val) { return (val * 100).toFixed(1) + '%'; }
+
+  // Tarifa thresholds (same as render)
+  function getTarifaLabel(s) {
+    var p45vd = pct(s.flag45VD, s.pedVD), p60vd = pct(s.flag60VD, s.pedVD);
+    var p45lj = pct(s.flag45LJ, s.pedLJ), p60lj = pct(s.flag60LJ, s.pedLJ);
+    if (p45vd <= 0.06 && p60vd <= 0.00 && p45lj <= 0.08 && p60lj <= 0.01) return { tar: 'Tarifa 3', emp: '80% Empleados', bg: '#FEF0E2', fg: '#9A4A0E' };
+    if (p45vd <= 0.08 && p60vd <= 0.01 && p45lj <= 0.10 && p60lj <= 0.02) return { tar: 'Tarifa 2', emp: '70% Empleados', bg: '#EEF0FF', fg: '#3F4AA8' };
+    if (p45vd <= 0.09 && p60vd <= 0.02 && p45lj <= 0.11 && p60lj <= 0.025) return { tar: 'Tarifa 1', emp: '60% Empleados', bg: '#E3F5F2', fg: '#0B6F66' };
+    return { tar: 'Sin tarifa', emp: '—', bg: '#FFF1F0', fg: '#C2402B' };
+  }
+
+  // XML helpers
+  function cellStr(v, style) {
+    var s = style ? ' ss:StyleID="' + style + '"' : '';
+    return '<Cell' + s + '><Data ss:Type="String">' + xe(v) + '</Data></Cell>';
+  }
+  function cellNum(v, style) {
+    var s = style ? ' ss:StyleID="' + style + '"' : '';
+    return '<Cell' + s + '><Data ss:Type="Number">' + Number(v) + '</Data></Cell>';
+  }
+  function cellPct(v, style) {
+    // Store as decimal (0.xx), formatted as % in Excel via format
+    var s = style ? ' ss:StyleID="' + style + '"' : '';
+    return '<Cell' + s + '><Data ss:Type="Number">' + Number(v) + '</Data></Cell>';
+  }
+  function emptyCell(n) { var r = ''; for (var i = 0; i < (n||1); i++) r += '<Cell/>'; return r; }
+
+  var q = st.quincenas[st.selQ];
+  var qLabel = q ? q.label : st.selQ;
+
+  // Totals
+  var totVDped = 0, totVD45 = 0, totVD60 = 0, totLJped = 0, totLJ45 = 0, totLJ60 = 0;
+  st.restCodes.forEach(function(c) {
+    var s = st.stats[c]; if (!s) return;
+    totVDped += s.pedVD; totVD45 += s.flag45VD; totVD60 += s.flag60VD;
+    totLJped += s.pedLJ; totLJ45 += s.flag45LJ; totLJ60 += s.flag60LJ;
+  });
+
+  // Build XML — matching the Results sheet structure from the reference file
+  var xml = '<?xml version="1.0" encoding="UTF-8"?>\n<?mso-application progid="Excel.Sheet"?>\n' +
+    '<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"\n' +
+    '  xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"\n' +
+    '  xmlns:x="urn:schemas-microsoft-com:office:excel">\n' +
+    '<Styles>\n' +
+    '  <Style ss:ID="hdr"><Font ss:Bold="1" ss:Color="#FFFFFF"/><Interior ss:Color="#2D7A71" ss:Pattern="Solid"/><Alignment ss:Horizontal="Center" ss:Vertical="Center" ss:WrapText="1"/></Style>\n' +
+    '  <Style ss:ID="hdr2"><Font ss:Bold="1"/><Interior ss:Color="#E3F5F2" ss:Pattern="Solid"/><Alignment ss:Horizontal="Center" ss:Vertical="Center"/></Style>\n' +
+    '  <Style ss:ID="rest"><Font ss:Bold="1"/><Alignment ss:Horizontal="Left" ss:Vertical="Center"/></Style>\n' +
+    '  <Style ss:ID="num"><Alignment ss:Horizontal="Center"/></Style>\n' +
+    '  <Style ss:ID="pct"><NumberFormat ss:Format="0.0%"/><Alignment ss:Horizontal="Center"/></Style>\n' +
+    '  <Style ss:ID="pctRed"><NumberFormat ss:Format="0.0%"/><Alignment ss:Horizontal="Center"/><Font ss:Color="#C2402B" ss:Bold="1"/></Style>\n' +
+    '  <Style ss:ID="pctGrn"><NumberFormat ss:Format="0.0%"/><Alignment ss:Horizontal="Center"/><Font ss:Color="#1F6B45"/></Style>\n' +
+    '  <Style ss:ID="tot"><Font ss:Bold="1"/><Interior ss:Color="#E3F5F2" ss:Pattern="Solid"/><Alignment ss:Horizontal="Center"/></Style>\n' +
+    '  <Style ss:ID="totPct"><Font ss:Bold="1"/><Interior ss:Color="#E3F5F2" ss:Pattern="Solid"/><NumberFormat ss:Format="0.0%"/><Alignment ss:Horizontal="Center"/></Style>\n' +
+    '  <Style ss:ID="tar1"><Font ss:Bold="1" ss:Color="#0B6F66"/><Interior ss:Color="#E3F5F2" ss:Pattern="Solid"/><Alignment ss:Horizontal="Center"/></Style>\n' +
+    '  <Style ss:ID="tar2"><Font ss:Bold="1" ss:Color="#3F4AA8"/><Interior ss:Color="#EEF0FF" ss:Pattern="Solid"/><Alignment ss:Horizontal="Center"/></Style>\n' +
+    '  <Style ss:ID="tar3"><Font ss:Bold="1" ss:Color="#9A4A0E"/><Interior ss:Color="#FEF0E2" ss:Pattern="Solid"/><Alignment ss:Horizontal="Center"/></Style>\n' +
+    '  <Style ss:ID="tar0"><Font ss:Bold="1" ss:Color="#C2402B"/><Interior ss:Color="#FFF1F0" ss:Pattern="Solid"/><Alignment ss:Horizontal="Center"/></Style>\n' +
+    '  <Style ss:ID="threshHdr"><Font ss:Bold="1" ss:Color="#5E7471" ss:Size="8"/><Interior ss:Color="#F4F9F8" ss:Pattern="Solid"/><Alignment ss:Horizontal="Center"/></Style>\n' +
+    '</Styles>\n' +
+    '<Worksheet ss:Name="Tarifa">\n<Table>\n' +
+    // Column widths
+    '<Column ss:Width="200"/>' + // Restaurante
+    '<Column ss:Width="70"/>'  + // Pedidos VD
+    '<Column ss:Width="80"/>'  + // Flag45 VD
+    '<Column ss:Width="80"/>'  + // Flag60 VD
+    '<Column ss:Width="70"/>'  + // Pedidos LJ
+    '<Column ss:Width="80"/>'  + // Flag45 LJ
+    '<Column ss:Width="80"/>'  + // Flag60 LJ
+    '<Column ss:Width="55"/>'  + // sep
+    '<Column ss:Width="70"/>'  + // %45 VD
+    '<Column ss:Width="70"/>'  + // %60 VD
+    '<Column ss:Width="70"/>'  + // %45 LJ
+    '<Column ss:Width="70"/>'  + // %60 LJ
+    '<Column ss:Width="55"/>'  + // sep
+    '<Column ss:Width="110"/>' + // Empleados
+    '<Column ss:Width="90"/>'  + // Tarifa
+    '\n';
+
+  // Row 1 — title
+  xml += '<Row ss:Height="22"><Cell ss:MergeAcross="14"><Data ss:Type="String">Tarifa pedidos · ' + xe(qLabel) + (st.selCoord ? ' · ' + xe(st.selCoord) : '') + '</Data></Cell></Row>\n';
+
+  // Row 2 — group headers
+  xml += '<Row ss:Height="30">' +
+    cellStr('Restaurante', 'hdr') +
+    '<Cell ss:MergeAcross="2" ss:StyleID="hdr"><Data ss:Type="String">Viernes – Domingo</Data></Cell>' +
+    '<Cell ss:MergeAcross="2" ss:StyleID="hdr"><Data ss:Type="String">Lunes – Jueves</Data></Cell>' +
+    cellStr('', 'hdr2') +
+    '<Cell ss:MergeAcross="3" ss:StyleID="hdr"><Data ss:Type="String">Porcentajes</Data></Cell>' +
+    cellStr('', 'hdr2') +
+    cellStr('Empleados', 'hdr') +
+    cellStr('Tarifa', 'hdr') +
+    '</Row>\n';
+
+  // Row 3 — column sub-headers
+  xml += '<Row ss:Height="40">' +
+    cellStr('', 'hdr2') +
+    cellStr('Pedidos', 'hdr2') +
+    cellStr('Flag >45 min', 'hdr2') +
+    cellStr('Flag >60 min', 'hdr2') +
+    cellStr('Pedidos', 'hdr2') +
+    cellStr('Flag >45 min', 'hdr2') +
+    cellStr('Flag >60 min', 'hdr2') +
+    cellStr('', 'hdr2') +
+    cellStr('%>45 V-D', 'hdr2') +
+    cellStr('%>60 V-D', 'hdr2') +
+    cellStr('%>45 L-J', 'hdr2') +
+    cellStr('%>60 L-J', 'hdr2') +
+    cellStr('', 'hdr2') +
+    cellStr('', 'hdr2') +
+    cellStr('', 'hdr2') +
+    '</Row>\n';
+
+  // Data rows
+  st.restCodes.forEach(function(c) {
+    var s = st.stats[c]; if (!s) return;
+    var tar = getTarifaLabel(s);
+    var tarStyle = tar.tar === 'Tarifa 3' ? 'tar3' : (tar.tar === 'Tarifa 2' ? 'tar2' : (tar.tar === 'Tarifa 1' ? 'tar1' : 'tar0'));
+
+    var p45vd = pct(s.flag45VD, s.pedVD), p60vd = pct(s.flag60VD, s.pedVD);
+    var p45lj = pct(s.flag45LJ, s.pedLJ), p60lj = pct(s.flag60LJ, s.pedLJ);
+
+    // Color coding for % columns (red if over threshold)
+    var sty45vd = p45vd > 0.09 ? 'pctRed' : 'pctGrn';
+    var sty60vd = p60vd > 0.02 ? 'pctRed' : 'pctGrn';
+    var sty45lj = p45lj > 0.11 ? 'pctRed' : 'pctGrn';
+    var sty60lj = p60lj > 0.025 ? 'pctRed' : 'pctGrn';
+
+    xml += '<Row>' +
+      cellStr(st.RNAMES[c] || c, 'rest') +
+      cellNum(s.pedVD, 'num') +
+      cellNum(s.flag45VD, 'num') +
+      cellNum(s.flag60VD, 'num') +
+      cellNum(s.pedLJ, 'num') +
+      cellNum(s.flag45LJ, 'num') +
+      cellNum(s.flag60LJ, 'num') +
+      '<Cell/>' +
+      cellPct(p45vd, sty45vd) +
+      cellPct(p60vd, sty60vd) +
+      cellPct(p45lj, sty45lj) +
+      cellPct(p60lj, sty60lj) +
+      '<Cell/>' +
+      cellStr(tar.emp, tarStyle) +
+      cellStr(tar.tar, tarStyle) +
+      '</Row>\n';
+  });
+
+  // Totals row
+  var tp45vd = pct(totVD45, totVDped), tp60vd = pct(totVD60, totVDped);
+  var tp45lj = pct(totLJ45, totLJped), tp60lj = pct(totLJ60, totLJped);
+  xml += '<Row>' +
+    cellStr('Grand Total', 'tot') +
+    cellNum(totVDped, 'tot') +
+    cellNum(totVD45, 'tot') +
+    cellNum(totVD60, 'tot') +
+    cellNum(totLJped, 'tot') +
+    cellNum(totLJ45, 'tot') +
+    cellNum(totLJ60, 'tot') +
+    '<Cell ss:StyleID="tot"/>' +
+    cellPct(tp45vd, 'totPct') +
+    cellPct(tp60vd, 'totPct') +
+    cellPct(tp45lj, 'totPct') +
+    cellPct(tp60lj, 'totPct') +
+    '<Cell ss:StyleID="tot"/>' +
+    '<Cell ss:StyleID="tot"/>' +
+    '<Cell ss:StyleID="tot"/>' +
+    '</Row>\n';
+
+  // Threshold reference rows
+  xml += '<Row ss:Height="6"><Cell/></Row>\n';
+  xml += '<Row>' +
+    cellStr('Umbrales', 'threshHdr') +
+    cellStr('%>45 V-D', 'threshHdr') + cellStr('%>60 V-D', 'threshHdr') +
+    '<Cell/>' +
+    cellStr('%>45 L-J', 'threshHdr') + cellStr('%>60 L-J', 'threshHdr') +
+    '</Row>\n';
+  xml += '<Row>' +
+    cellStr('Tarifa 1 (60%)', 'tar1') + cellPct(0.09, 'pct') + cellPct(0.02, 'pct') + '<Cell/>' + cellPct(0.11, 'pct') + cellPct(0.025, 'pct') +
+    '</Row>\n';
+  xml += '<Row>' +
+    cellStr('Tarifa 2 (70%)', 'tar2') + cellPct(0.08, 'pct') + cellPct(0.01, 'pct') + '<Cell/>' + cellPct(0.10, 'pct') + cellPct(0.02, 'pct') +
+    '</Row>\n';
+  xml += '<Row>' +
+    cellStr('Tarifa 3 (80%)', 'tar3') + cellPct(0.06, 'pct') + cellPct(0.00, 'pct') + '<Cell/>' + cellPct(0.08, 'pct') + cellPct(0.01, 'pct') +
+    '</Row>\n';
+
+  xml += '</Table>\n</Worksheet>\n</Workbook>';
+
+  var blob = new Blob([xml], { type: 'application/vnd.ms-excel;charset=utf-8;' });
+  var url = URL.createObjectURL(blob);
+  var a = document.createElement('a');
+  a.href = url;
+  a.download = 'tarifa_' + (st.selQ || '') + (st.selCoord ? '_' + st.selCoord : '') + '.xlsx';
+  document.body.appendChild(a); a.click();
+  setTimeout(function() { document.body.removeChild(a); URL.revokeObjectURL(url); }, 1000);
 };
 
 /* ===== REGISTRO DE INCENTIVOS ===== */
