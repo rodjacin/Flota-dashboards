@@ -1,0 +1,113 @@
+<!-- STK2MIN -->
+<style>
+  #s2mCard .s2m-f{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;margin:8px 0 10px}
+  #s2mCard .s2m-f .field{display:flex;flex-direction:column;gap:3px}
+  #s2mCard .s2m-f label{font-size:10.5px;font-weight:650;color:var(--muted,#5E7471);text-transform:uppercase;letter-spacing:.3px}
+  #s2mCard select{min-width:150px}
+  #s2mCard .s2m-lg{display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--txt,#16302C);margin:2px 0 6px}
+  #s2mCard .s2m-lg i{display:inline-block;width:14px;height:3px;border-radius:2px;vertical-align:3px;margin-right:6px}
+  #s2mCard .s2m-ch{position:relative;width:100%}
+  #s2mCard svg{display:block;width:100%;height:auto;overflow:visible}
+  #s2mCard .s2m-tip{position:absolute;pointer-events:none;background:#fff;border:1px solid var(--line,#DCE9E6);border-radius:8px;padding:8px 10px;font-size:12px;line-height:1.45;box-shadow:0 4px 14px rgba(16,52,48,.12);display:none;white-space:nowrap;z-index:5;color:#16302C}
+  #s2mCard .s2m-tip b{font-weight:700}
+  #s2mCard .s2m-tip i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:0}
+  #s2mCard .s2m-empty{padding:30px;text-align:center;color:var(--muted,#5E7471)}
+  #s2mCard table.s2m-t{width:100%;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums;margin-top:8px}
+  #s2mCard table.s2m-t th,#s2mCard table.s2m-t td{padding:5px 8px;border-bottom:1px solid var(--line,#DCE9E6);text-align:right;white-space:nowrap}
+  #s2mCard table.s2m-t th{font-size:10.5px;text-transform:uppercase;letter-spacing:.3px;color:var(--muted,#5E7471);font-weight:650}
+  #s2mCard table.s2m-t th.l,#s2mCard table.s2m-t td.l{text-align:left}
+  #s2mCard table.s2m-t tr.tot td{font-weight:700;border-top:2px solid var(--line,#DCE9E6)}
+  #s2mCard details summary{cursor:pointer;font-size:12px;color:var(--muted,#5E7471);margin-top:6px}
+</style>
+<div class="card" id="s2mCard">
+  <div class="ch"><div class="ct">Stacking · % de pedidos puestos en camino en menos de 2 min, por tamaño de agrupación</div></div>
+  <div class="cs">Agrupación = pedidos del <b>mismo rider y restaurante aceptados en menos de 3 min</b> desde el primero (mismo criterio que Stacking). Para cada día y tamaño (1, 2 o 3 pedidos): pedidos de agrupaciones de ese tamaño en las que entre el <b>primer y el último En camino</b> pasan <b>menos de 2 min</b>, sobre el <b>total de pedidos agrupados</b> del día (todas las agrupaciones, también las de 4 o más). En las de 1 pedido siempre se cumple. Se descartan agrupaciones con más de 2 h entre En camino (hora mal registrada). Datos por pedido desde el <span id="s2mDesde"></span>.</div>
+  <div class="s2m-f">
+    <div class="field"><label for="s2mW">Semana</label><select id="s2mW"></select></div>
+    <div class="field"><label for="s2mD">Día de la semana</label><select id="s2mD"></select></div>
+    <div class="field"><label for="s2mR">Restaurante</label><select id="s2mR"></select></div>
+  </div>
+  <div class="s2m-lg" id="s2mLg"></div>
+  <div class="s2m-ch" id="s2mCh"></div>
+  <details><summary>Ver datos en tabla</summary><div id="s2mTb"></div></details>
+</div>
+<script>
+(function(){
+  const $=id=>document.getElementById(id);
+  const card=$('s2mCard'); const anc=document.getElementById('stkCard');
+  if(anc&&anc.parentNode) anc.parentNode.insertBefore(card,anc.nextSibling);
+  let S0=null; try{ S0=STK; }catch(e){}
+  if(!S0||!S0.D){ $('s2mCh').innerHTML='<div class="s2m-empty">Sin datos de stacking por pedido en el panel.</div>'; return; }
+  const VENT=180, UMB=120, MAXSP=7200;
+  const SER=[{k:1,n:'1 pedido',c:'#257de0'},{k:2,n:'2 pedidos',c:'#f47230'},{k:3,n:'3 pedidos',c:'#00b894'}];
+  const DW=['Domingo','Lunes','Martes','Miércoles','Jueves','Viernes','Sábado'];
+  const pd=s=>new Date(s+'T12:00:00Z');
+  const wk=s=>{const t=new Date(Date.UTC(+s.slice(0,4),+s.slice(5,7)-1,+s.slice(8,10)));const n=t.getUTCDay()||7;t.setUTCDate(t.getUTCDate()+4-n);const y=new Date(Date.UTC(t.getUTCFullYear(),0,1));return 'WK'+String(Math.ceil(((t-y)/864e5+1)/7)).padStart(2,'0');};
+  const fdm=s=>s.slice(8,10)+'/'+s.slice(5,7);
+  const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const nf=v=>v.toLocaleString('es-ES'), p1=v=>v==null?'—':v.toLocaleString('es-ES',{minimumFractionDigits:1,maximumFractionDigits:1})+' %';
+  const FE=(S0.dates||Object.keys(S0.D)).slice().sort();
+  const NM=S0.names||{};
+  $('s2mDesde').textContent=FE.length?fdm(FE[0])+'/'+FE[0].slice(0,4):'—';
+  const sems=[...new Set(FE.map(wk))];
+  $('s2mW').innerHTML='<option value="">Todas</option>'+sems.map(w=>{const fs=FE.filter(f=>wk(f)===w);return `<option value="${w}">${w} · ${fdm(fs[0])}–${fdm(fs[fs.length-1])}</option>`;}).join('');
+  $('s2mD').innerHTML='<option value="">Todos</option>'+[1,2,3,4,5,6,0].map(i=>`<option value="${i}">${DW[i]}</option>`).join('');
+  const codes=[...new Set(FE.flatMap(f=>Object.keys(S0.D[f]||{})))].sort((a,b)=>String(NM[a]||a).localeCompare(String(NM[b]||b),'es'));
+  $('s2mR').innerHTML=`<option value="">Todos (${codes.length})</option>`+codes.map(c=>`<option value="${c}">${esc(NM[c]||c)} · ${c}</option>`).join('');
+  const st={w:sems[sems.length-1]||'',d:'',r:''}; $('s2mW').value=st.w;
+  // agrupaciones de un día (todas las tiendas o una)
+  function dia(f){const row=S0.D[f]||{};const r={tot:0,n:{1:0,2:0,3:0,4:0},ok:{1:0,2:0,3:0,4:0},g:{1:0,2:0,3:0,4:0}};
+    for(const c in row){ if(st.r&&c!==st.r) continue; const L=row[c],by=new Map();
+      for(let i=0;i<L.length;i+=6){const o=L.slice(i,i+6);(by.get(o[0])||by.set(o[0],[]).get(o[0])).push(o);}
+      for(const xs of by.values()){xs.sort((a,b)=>a[1]-b[1]);
+        for(let k=0;k<xs.length;){const g=[xs[k]];let j=k+1;while(j<xs.length&&xs[j][1]-xs[k][1]<VENT){g.push(xs[j]);j++;}k=j;
+          const on=g.map(o=>o[2]),sp=Math.max(...on)-Math.min(...on); if(!(sp>=0)||sp>MAXSP) continue;
+          const t=Math.min(g.length,4); r.tot+=g.length; r.n[t]+=g.length; r.g[t]++; if(sp<UMB) r.ok[t]+=g.length;}}}
+    return r;}
+  function datos(){const fs=FE.filter(f=>(!st.w||wk(f)===st.w)&&(st.d===''||pd(f).getUTCDay()===+st.d));
+    return fs.map(f=>({f,...dia(f)})).filter(x=>x.tot>0);}
+  const tip=document.createElement('div');tip.className='s2m-tip';$('s2mCh').appendChild(tip);
+  function pinta(){
+    const R=datos(); const ch=$('s2mCh'); [...ch.querySelectorAll('svg,.s2m-empty')].forEach(e=>e.remove()); tip.style.display='none';
+    $('s2mLg').innerHTML=SER.map(s=>`<span><i style="background:${s.c}"></i>${s.n}</span>`).join('');
+    if(!R.length){ch.insertAdjacentHTML('beforeend','<div class="s2m-empty">Sin pedidos agrupados para este filtro.</div>');$('s2mTb').innerHTML='';return;}
+    const pc=(x,k)=>x.tot?x.ok[k]/x.tot*100:null;
+    const W=900,H=300,ml=46,mr=118,mt=14,mb=40,iw=W-ml-mr,ih=H-mt-mb;
+    const xs=i=>ml+(R.length===1?iw/2:i*iw/(R.length-1)), ys=v=>mt+ih-(v/100)*ih;
+    let s=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Porcentaje de pedidos puestos en camino en menos de 2 minutos por tamaño de agrupación y día">`;
+    for(const v of [0,25,50,75,100]){s+=`<line x1="${ml}" x2="${ml+iw}" y1="${ys(v)}" y2="${ys(v)}" stroke="#E6EEEC" stroke-width="1"/><text x="${ml-8}" y="${ys(v)+4}" text-anchor="end" font-size="11" fill="#5E7471">${v} %</text>`;}
+    const paso=Math.max(1,Math.ceil(R.length/14));
+    R.forEach((x,i)=>{if(i%paso&&i!==R.length-1)return;s+=`<text x="${xs(i)}" y="${H-mb+18}" text-anchor="middle" font-size="11" fill="#5E7471">${DW[pd(x.f).getUTCDay()].slice(0,3)} ${fdm(x.f)}</text>`;});
+    const ends=[];
+    for(const se of SER){const pts=R.map((x,i)=>[xs(i),ys(pc(x,se.k))]);
+      if(pts.length>1) s+=`<polyline fill="none" stroke="${se.c}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="${pts.map(p=>p.join(',')).join(' ')}"/>`;
+      pts.forEach(p=>{s+=`<circle cx="${p[0]}" cy="${p[1]}" r="4" fill="${se.c}" stroke="#fff" stroke-width="2"/>`;});
+      ends.push({y:pts[pts.length-1][1],c:se.c,t:`${se.n} · ${p1(pc(R[R.length-1],se.k))}`});}
+    // etiquetas directas al final de cada línea, separadas para que no se pisen
+    ends.sort((a,b)=>a.y-b.y);for(let i=1;i<ends.length;i++) if(ends[i].y-ends[i-1].y<14) ends[i].y=ends[i-1].y+14;
+    ends.forEach(e=>{s+=`<circle cx="${xs(R.length-1)+14}" cy="${e.y}" r="3.5" fill="${e.c}"/><text x="${xs(R.length-1)+21}" y="${e.y+4}" font-size="11.5" fill="#16302C">${esc(e.t)}</text>`;});
+    s+=`<line id="s2mX" x1="0" x2="0" y1="${mt}" y2="${mt+ih}" stroke="#9FB3B0" stroke-width="1" stroke-dasharray="3 3" visibility="hidden"/>`;
+    s+=`<rect x="${ml-10}" y="${mt}" width="${iw+20}" height="${ih}" fill="transparent" id="s2mHit"/></svg>`;
+    ch.insertAdjacentHTML('afterbegin',s);
+    const svg=ch.querySelector('svg'),hit=svg.querySelector('#s2mHit'),cx=svg.querySelector('#s2mX');
+    hit.addEventListener('mousemove',ev=>{const b=svg.getBoundingClientRect(),sx=(ev.clientX-b.left)*W/b.width;
+      let i=R.length===1?0:Math.round((sx-ml)/(iw/(R.length-1)));i=Math.max(0,Math.min(R.length-1,i));const x=R[i];
+      cx.setAttribute('x1',xs(i));cx.setAttribute('x2',xs(i));cx.setAttribute('visibility','visible');
+      tip.innerHTML=`<b>${DW[pd(x.f).getUTCDay()]} ${fdm(x.f)}/${x.f.slice(0,4)}</b> · ${nf(x.tot)} pedidos agrupados<br>`+
+        SER.map(se=>`<i style="background:${se.c}"></i>${se.n}: <b>${p1(pc(x,se.k))}</b> (${nf(x.ok[se.k])} de ${nf(x.n[se.k])} pedidos en ${nf(x.g[se.k])} agrup.)`).join('<br>')+
+        (x.n[4]?`<br><span style="color:#5E7471">4 o más: ${p1(pc(x,4))} (${nf(x.ok[4])} de ${nf(x.n[4])} pedidos)</span>`:'');
+      tip.style.display='block';const px=xs(i)*b.width/W;const tw=tip.offsetWidth;tip.style.left=Math.max(0,Math.min(b.width-tw,px+12))+'px';tip.style.top='8px';});
+    hit.addEventListener('mouseleave',()=>{tip.style.display='none';cx.setAttribute('visibility','hidden');});
+    // tabla
+    const T={tot:0,n:{1:0,2:0,3:0,4:0},ok:{1:0,2:0,3:0,4:0}};R.forEach(x=>{T.tot+=x.tot;for(const k of [1,2,3,4]){T.n[k]+=x.n[k];T.ok[k]+=x.ok[k];}});
+    const fila=(lab,x,cls)=>`<tr${cls?` class="${cls}"`:''}><td class="l">${lab}</td><td>${nf(x.tot)}</td>`+SER.map(se=>`<td>${nf(x.ok[se.k])} / ${nf(x.n[se.k])}</td><td><b>${p1(x.tot?x.ok[se.k]/x.tot*100:null)}</b></td>`).join('')+`</tr>`;
+    $('s2mTb').innerHTML=`<table class="s2m-t"><thead><tr><th class="l">Día</th><th>Pedidos agrupados</th>`+SER.map(se=>`<th>${se.n}: &lt;2 min / total</th><th>% ${se.n}</th>`).join('')+`</tr></thead><tbody>`+
+      R.map(x=>fila(`${DW[pd(x.f).getUTCDay()].slice(0,3)} ${fdm(x.f)}`,x)).join('')+(R.length>1?fila('Total del filtro',T,'tot'):'')+`</tbody></table>`;
+  }
+  $('s2mW').onchange=e=>{st.w=e.target.value;pinta();};
+  $('s2mD').onchange=e=>{st.d=e.target.value;pinta();};
+  $('s2mR').onchange=e=>{st.r=e.target.value;pinta();};
+  pinta();
+})();
+</script>
+<!-- /STK2MIN -->
