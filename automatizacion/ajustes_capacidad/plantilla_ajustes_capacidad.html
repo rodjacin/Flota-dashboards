@@ -27,7 +27,7 @@
   .card{background:#fff;border:1px solid var(--line);border-radius:12px;overflow:auto;max-height:calc(100vh - 230px);margin-bottom:14px}
   h2{font-size:14px;margin:4px 0 6px;display:flex;align-items:center;gap:8px} h2 .pill{font-size:11px;font-weight:650;padding:2px 9px;border-radius:999px;background:var(--orange-l);color:#9A4A0E}
   .pv th{text-align:center} .pv th.l{text-align:left}
-  .pv th.dt{min-width:58px;line-height:1.25} .pv th.dt small{display:block;font-weight:600;text-transform:none;letter-spacing:0;color:var(--ink);font-size:11.5px}
+  .pv th.dt{min-width:72px;line-height:1.25} .pv td .pv0{font-weight:500;color:#5E7471} .pv td .ar{color:#9FB3B0;margin:0 3px;font-weight:400} .pv th.dt small{display:block;font-weight:600;text-transform:none;letter-spacing:0;color:var(--ink);font-size:11.5px}
   .pv th.we,.pv td.we{background:#FBFAF4}
   .pv td{text-align:center;padding:5px 6px} .pv td.l{text-align:left;padding:5px 10px}
   .pv .st{position:sticky;left:0;z-index:2;background:#fff} .pv th.st{z-index:3;background:#F4F9F8}
@@ -73,11 +73,13 @@
   </div>
   <div class="msg" id="msg"></div>
   <div class="kpis" id="kpis"></div>
-  <div class="lg"><span><i style="background:#fff"></i>riders base (&lt;12 % &gt;45 min)</span><span><i style="background:#FFE8CC"></i>base +1 (12–30 %)</span><span><i style="background:#F8C9A0"></i>base +2 (&gt;30 %)</span><span><i style="background:#DDF3E6"></i>proyección de la media hora pico (menor que base + ajuste)</span><span><u style="text-decoration:underline dotted #3F4AA8">subrayado</u> = base M-1 (sin histórico 2025)</span><span><em style="color:#3F4AA8">azul cursiva</em> = riders necesarios del dashboard</span><span>Pasa el ratón por una cifra para ver el detalle.</span></div>
+  <div class="lg"><span><i style="background:#fff"></i>riders base (&lt;12 % &gt;45 min)</span><span><i style="background:#FFE8CC"></i>base +1 (12–30 %)</span><span><i style="background:#F8C9A0"></i>base +2 (&gt;30 %)</span><span><i style="background:#DDF3E6"></i>proyección de la media hora pico (menor que base + ajuste)</span><span><u style="text-decoration:underline dotted #3F4AA8">subrayado</u> = base M-1 (sin histórico 2025)</span><span><em style="color:#3F4AA8">azul cursiva</em> = riders necesarios del dashboard</span><span><b>1 → 2</b> = riders de MushDrink que entregaron en el tramo el mismo día de la semana anterior → capacidad recomendada</span><span>Pasa el ratón por una cifra para ver el detalle.</span></div>
   <h2>Almuerzo · 13:00–16:00 <span class="pill">Capacidad recomendada</span></h2>
   <div class="card"><div id="tbAl"><div class="empty">Cargando datos del panel…</div></div></div>
   <h2>Cena · 20:00–23:00 <span class="pill">Capacidad recomendada</span></h2>
   <div class="card"><div id="tbCe"><div class="empty">Cargando datos del panel…</div></div></div>
+  <div id="lnW"><h2>Late Night · 02:00–04:00 <span class="pill">Capacidad recomendada · restaurantes LN</span></h2>
+  <div class="card"><div id="tbLn"><div class="empty">Cargando datos del panel…</div></div></div></div>
   <div class="note" id="note"></div>
 </div>
 <script>
@@ -132,7 +134,7 @@ const D25=new Set(CAP25.dates);
 /* ---------- riders necesarios del dashboard (misma lógica que «Proyección vs mes anterior») ---------- */
 const NEC={};   // NEC[fecha][código] = {al:{n,pd},ce:{n,pd}}
 if(PA){
-  const T={al:[26,32],ce:[40,46]};
+  const T={al:[26,32],ce:[40,46],ln:[52,56]};
   const G=new Map();
   Object.keys(PA.P).sort().forEach(f=>{const r=PA.REF[f]||{};Object.entries(PA.P[f]).forEach(([c,L])=>{const MM=r.f&&PA.M[r.f]&&PA.M[r.f][c]||{};
     L.forEach(([s,p,t,ra])=>{const tiene=Object.keys(MM).length>0;const m=MM[s]||(tiene?[0,0,0,null,null]:null);if(!p&&!t&&!(MM[s]))return;
@@ -147,7 +149,7 @@ if(PA){
   const p45=a=>a.np?a.l/a.np:null, bp=x=>x.yd!=null?x.yd:x.tot, nec=a=>a.tr!=null?a.tr:a.rt;
   const mas1=(x,t)=>{const q=p45(x[t]);if(!(x.ps&&x.ps[1]<=20&&q!=null&&q>0.12))return 0;if(!x.r3)return 1;const S=Math.ceil(bp(x)/17)-x.r3;if(S<=1)return 1;
     const w=u=>x[u].y!=null?x[u].y:x[u].pd,W=w('al')+w('ce');return W>0?Math.max(1,Math.ceil(S*w(t)/W)):Math.max(1,Math.ceil(S/2));};
-  G.forEach(x=>{(NEC[x.f]||(NEC[x.f]={}))[x.c]={al:{n:nec(x.al)+mas1(x,'al'),pd:x.al.pd,pk:x.al.pk},ce:{n:nec(x.ce)+mas1(x,'ce'),pd:x.ce.pd,pk:x.ce.pk}};});
+  G.forEach(x=>{(NEC[x.f]||(NEC[x.f]={}))[x.c]={al:{n:nec(x.al)+mas1(x,'al'),pd:x.al.pd,pk:x.al.pk},ce:{n:nec(x.ce)+mas1(x,'ce'),pd:x.ce.pd,pk:x.ce.pk},ln:{n:x.ln.rt,pd:x.ln.pd,pk:x.ln.pk}};});
 }
 const NECF=Object.keys(NEC).sort();
 /* riders actuales del dashboard (pedidos entregados por rider en franjas de 15 min) para restaurantes que no están en la proyección */
@@ -162,18 +164,21 @@ const ridersAct=(c,f)=>{const L=AGF[c];if(!L)return null;const d=pd(f).getUTCDay
   return null;};
 /* ---------- día similar M-1 (restaurantes o fechas sin histórico 2025) ---------- */
 const AVH=kDS>=0?grab(docs[kDS],'AVHD'):null;
-const tramosM1=(c,g)=>{const v=AGG&&AGG.data[c+'|'+g];if(!v)return null;const al=new Set(),ce=new Set();
-  for(let j=0;j<v.length;j+=3){const s=v[j+1];if(s>=52&&s<64)al.add(v[j]);else if(s>=80&&s<92)ce.add(v[j]);}return [al.size,ce.size];};
-const p45M1=(c,g)=>{const n=[0,0],l=[0,0];const M=PA&&PA.M&&PA.M[g]&&PA.M[g][c];
-  if(M){for(const [s,a] of Object.entries(M)){const k=+s>=26&&+s<32?0:+s>=40&&+s<46?1:-1;if(k<0)continue;n[k]+=a[1]||0;l[k]+=a[2]||0;}}
-  else{const L=(AVH&&AVH[g]&&AVH[g][c])||[];for(const o of L){const hh=+String(o[1]).slice(11,13);const k=hh>=13&&hh<16?0:hh>=20&&hh<23?1:-1;if(k<0)continue;
+const tramosM1=(c,g)=>{const v=AGG&&AGG.data[c+'|'+g];if(!v)return null;const al=new Set(),ce=new Set(),ln=new Set();
+  for(let j=0;j<v.length;j+=3){let s=v[j+1];if(s<28)s+=96;if(s>=52&&s<64)al.add(v[j]);else if(s>=80&&s<92)ce.add(v[j]);else if(s>=104&&s<112)ln.add(v[j]);}return [al.size,ce.size,ln.size];};
+const p45M1=(c,g)=>{const n=[0,0,0],l=[0,0,0];const M=PA&&PA.M&&PA.M[g]&&PA.M[g][c];
+  if(M){for(const [s,a] of Object.entries(M)){const k=+s>=26&&+s<32?0:+s>=40&&+s<46?1:+s>=52&&+s<56?2:-1;if(k<0)continue;n[k]+=a[1]||0;l[k]+=a[2]||0;}}
+  else{const L=(AVH&&AVH[g]&&AVH[g][c])||[];for(const o of L){const hh=+String(o[1]).slice(11,13);const k=hh>=13&&hh<16?0:hh>=20&&hh<23?1:hh>=2&&hh<4?2:-1;if(k<0)continue;
     const v=o[5];const late=typeof v==='number'?v>2700:v===true;n[k]++;if(late)l[k]++;}}
-  return {n,q:[n[0]?l[0]/n[0]:null,n[1]?l[1]/n[1]:null]};};
+  return {n,q:[n[0]?l[0]/n[0]:null,n[1]?l[1]/n[1]:null,n[2]?l[2]/n[2]:null]};};
 // festivos de cada restaurante (pestaña Festivos: nacionales, autonómicos y locales)
 const kFE=docs.findIndex(d=>/<title>Festivos/.test(d));
 const FE=kFE>=0?grab(docs[kFE],'F'):null;
 const HOL={};
-const festivos=c=>{if(HOL[c])return HOL[c];const r=FE&&FE.rest&&FE.rest[c];const s={};
+// restaurantes que aún no tienen ficha en la pestaña Festivos: comunidad y municipio para sus festivos
+const FE_EXTRA={'33843':{c:'Andalucía',m:'La Carolina'},'34383':{c:'Comunitat Valenciana',m:'Xàbia'},'16611':{c:'Comunitat Valenciana',m:'València'},
+  '14376':{c:'Comunitat Valenciana',m:'Sagunt'},'14813':{c:'Comunitat Valenciana',m:'Benidorm'}};
+const festivos=c=>{if(HOL[c])return HOL[c];const r=(FE&&FE.rest&&FE.rest[c])||FE_EXTRA[c];const s={};
   if(FE&&FE.hol)FE.hol.forEach(h=>{if(h[3]==='ES'||(r&&(h[3]===r.c||h[3]===r.m)))s[h[0]]=h[2];});return HOL[c]=s;};
 // tipo de día para M-1: un festivo cuenta como domingo (0) y la víspera de un festivo como sábado (6)
 const tipoDia=(f,c)=>{const H=festivos(c);if(H[f])return 0;if(H[addD(f,1)])return 6;return pd(f).getUTCDay();};
@@ -195,32 +200,38 @@ const refDash=(f,c)=>{ if(NEC[f]&&NEC[f][c]) return f; const d=pd(f).getUTCDay()
 
 /* ---------- filas ---------- */
 const BAS=x=>x.src==='2025'||x.src==='m1';
+// restaurantes LN (late night): un solo tramo, de 02:00 a 04:00 (madrugada del día operativo)
+const esLN=c=>/^999/.test(String(c));
+const KT={al:'Al',ce:'Ce',ln:'Ln'}, TN={al:'almuerzo',ce:'cena',ln:'late night 02:00–04:00'};
 const FILAS=[];
 FECHAS.forEach(f=>{const d25=sim(f), cargado=D25.has(d25);
-  ACT.forEach(c=>{const R=RM[c]||{n:c,o:'',z:''}; const x={f,w:wk(f),c,n:R.n,o:R.o||'(sin coordinador)',z:R.z,b:marca(c),d25};
-    const nd=NEC[f]&&NEC[f][c]; x.ppAl=nd?nd.al.pd:null; x.ppCe=nd?nd.ce.pd:null; x.ndAl=nd?nd.al.n:null; x.ndCe=nd?nd.ce.n:null;
-    if(C25.has(c)&&cargado){ const v=(CAP25.D[d25]||{})[c]||[0,0,null,0,0,null];
+  ACT.forEach(c=>{const R=RM[c]||{n:c,o:'',z:''}; const x={f,w:wk(f),c,n:R.n,o:R.o||'(sin coordinador)',z:R.z,b:marca(c),d25,ln:esLN(c)};
+    const nd=NEC[f]&&NEC[f][c]; x.ppAl=nd?nd.al.pd:null; x.ppCe=nd?nd.ce.pd:null; x.ndAl=nd?nd.al.n:null; x.ndCe=nd?nd.ce.n:null; x.ppLn=nd?nd.ln.pd:null; x.ndLn=nd?nd.ln.n:null;
+    if(C25.has(c)&&cargado&&!x.ln){ const v=(CAP25.D[d25]||{})[c]||[0,0,null,0,0,null];
       x.src='2025'; x.dRef=d25; x.flota=(CAP25.F||{})[c]||''; x.pAl=v[0]; x.rAl=v[1]; x.qAl=v[2]; x.pCe=v[3]; x.rCe=v[4]; x.qCe=v[5];
       x.obs=FEST[f]?'Festivo: comparado con el mismo festivo del año anterior':'';
     } else {
       const motivo=C25.has(c)?'Sin datos 2025 cargados para el '+fdm(d25):'Sin histórico 2025';
       const m=m1Ref(f,c); const T2=m&&tramosM1(c,m.g);
       if(T2){ const Q=p45M1(c,m.g);
-        x.src='m1'; x.dRef=m.g; x.sust=m.sust; x.flota='MushDrink'; x.pAl=Q.n[0]; x.rAl=T2[0]; x.qAl=Q.q[0]; x.pCe=Q.n[1]; x.rCe=T2[1]; x.qCe=Q.q[1];
+        x.src='m1'; x.dRef=m.g; x.sust=m.sust; x.flota='MushDrink'; x.pAl=Q.n[0]; x.rAl=T2[0]; x.qAl=Q.q[0]; x.pCe=Q.n[1]; x.rCe=T2[1]; x.qCe=Q.q[1]; x.pLn=Q.n[2]; x.rLn=T2[2]; x.qLn=Q.q[2];
         const tf=tipoTxt(f,c), tg=tipoTxt(m.g,c);
         x.obs=motivo+' · base M-1: '+dow(m.g).toLowerCase()+' '+fdm(m.g)+(tg?' ['+tg+']':'')+(m.sust?' (sustituto: último día del mismo tipo con datos)':'')+(tf?' · '+dow(f)+' '+fdm(f)+': '+tf:'');
       } else { const g=refDash(f,c);
-        if(g){ const n=NEC[g][c]; x.src=g===f?'dash':'dashref'; x.ref=g; x.capAl=n.al.n; x.capCe=n.ce.n;
+        if(g){ const n=NEC[g][c]; x.src=g===f?'dash':'dashref'; x.ref=g; x.capAl=n.al.n; x.capCe=n.ce.n; x.capLn=n.ln.n;
           x.obs=motivo+' · sin datos M-1: riders necesarios del dashboard'+(g===f?'':' (referencia: '+dow(g).toLowerCase()+' '+fdm(g)+')'); }
-        else { x.src='none'; x.capAl=null; x.capCe=null; x.obs=motivo+' · sin datos M-1 ni proyección en el dashboard'; } }
+        else { x.src='none'; x.capAl=null; x.capCe=null; x.capLn=null; x.obs=motivo+' · sin datos M-1 ni proyección en el dashboard'; } }
     }
     if(BAS(x)){
       x.aAl=ajuste(x.qAl); x.aCe=ajuste(x.qCe); x.cbAl=x.rAl+x.aAl; x.cbCe=x.rCe+x.aCe;
+      if(x.rLn!=null){ x.aLn=ajuste(x.qLn); x.cbLn=x.rLn+x.aLn; }
       // capacidad = el MENOR valor entre los riders proyectados en la media hora pico del tramo (dashboard)
       // y los riders base (2025 o M-1) + ajuste; sin proyección para la fecha, riders base + ajuste
-      for(const [u,K] of [['al','Al'],['ce','Ce']]){const pk=nd&&nd[u].pk; x['pk'+K]=pk?pk.rt:null; x['pkS'+K]=pk?pk.s:null;
+      for(const [u,K] of (x.ln&&x.rLn!=null?[['al','Al'],['ce','Ce'],['ln','Ln']]:[['al','Al'],['ce','Ce']])){const pk=nd&&nd[u].pk; x['pk'+K]=pk?pk.rt:null; x['pkS'+K]=pk?pk.s:null;
         const cb=x['cb'+K]; if(pk&&pk.rt<cb){x['cap'+K]=pk.rt;x['cr'+K]='proy';} else {x['cap'+K]=cb;x['cr'+K]=pk?'base<=proy':'base';}}
     }
+    // riders de MushDrink que entregaron en el tramo el mismo día de la semana anterior (solo para la tabla)
+    { const g=addD(f,-7); x.dPrev=g; if(ult&&g<=ult){ const T=tramosM1(c,g)||[0,0,0]; x.prevAl=T[0]; x.prevCe=T[1]; x.prevLn=T[2]; } else { x.prevAl=null; x.prevCe=null; x.prevLn=null; } }
     FILAS.push(x); });});
 
 /* ---------- filtros ---------- */
@@ -237,12 +248,13 @@ const slh=n=>String(Math.floor(n/2)%24).padStart(2,'0')+':'+(n%2?'30':'00');
 const pico=(x,K)=>x['pk'+K]==null?null:x['pk'+K]+' riders · '+slh(x['pkS'+K])+'–'+slh(x['pkS'+K]+1);
 const pct=q=>q==null?'—':(q*100).toFixed(1).replace('.',',')+' %';
 const bl=x=>x.src==='m1'?'M-1':'2025';
-const detalle=(x,t)=>{const A=t==='al';const cap=A?x.capAl:x.capCe;
-  if(BAS(x)){const K=A?'Al':'Ce',pk=pico(x,K),B=bl(x);
-    return `${x.n} · ${dow(x.f)} ${fdm(x.f)} · ${A?'almuerzo':'cena'}\nBase ${B}: ${dow(x.dRef)} ${fdm(x.dRef)}${x.sust?' (sustituto)':''}\nRiders ${B} (${x.flota||'flota'}): ${A?x.rAl:x.rCe} · pedidos: ${A?x.pAl:x.pCe} · % >45 min: ${pct(A?x.qAl:x.qCe)}\nCapacidad ${B} (riders + ajuste +${A?x.aAl:x.aCe}): ${x['cb'+K]}`+
+const detalle=(x,t)=>{const pv=x['prev'+KT[t]];const sem=`\nSemana anterior (${dow(x.dPrev)} ${fdm(x.dPrev)}): `+(pv==null?'aún sin datos':pv+' riders de MushDrink entregaron en el tramo');return detalle0(x,t)+sem;};
+const detalle0=(x,t)=>{const K=KT[t];const cap=x['cap'+K];
+  if(BAS(x)){const pk=pico(x,K),B=bl(x);
+    return `${x.n} · ${dow(x.f)} ${fdm(x.f)} · ${TN[t]}\nBase ${B}: ${dow(x.dRef)} ${fdm(x.dRef)}${x.sust?' (sustituto)':''}\nRiders ${B} (${x.flota||'flota'}): ${x['r'+K]} · pedidos: ${x['p'+K]} · % >45 min: ${pct(x['q'+K])}\nCapacidad ${B} (riders + ajuste +${x['a'+K]}): ${x['cb'+K]}`+
       (pk?`\nProyección media hora pico: ${pk}`+(x['cr'+K]==='proy'?` → es menor que ${B} + ajuste: se usa la proyección`:` → ${B} + ajuste es menor o igual: se queda ${B}`):`\nSin proyección del dashboard para esta fecha: se usa ${B} + ajuste`)+`\nCapacidad recomendada: ${cap}`+(x.obs?'\n'+x.obs:'');}
-  return `${x.n} · ${dow(x.f)} ${fdm(x.f)} · ${A?'almuerzo':'cena'}\n${x.obs}`+(cap!=null?'\nCapacidad recomendada: '+cap:''); };
-const clase=(x,t)=>{const cap=t==='al'?x.capAl:x.capCe; if(cap==null) return 'nd'; if(!BAS(x)) return 'v ds'; const m=x.src==='m1'?' m1':''; if((t==='al'?x.crAl:x.crCe)==='proy') return 'v pj'+m; const a=t==='al'?x.aAl:x.aCe; return 'v'+(a===2?' r2':a===1?' r1':'')+m;};
+  return `${x.n} · ${dow(x.f)} ${fdm(x.f)} · ${TN[t]}\n${x.obs}`+(cap!=null?'\nCapacidad recomendada: '+cap:''); };
+const clase=(x,t)=>{const cap=x['cap'+KT[t]]; if(cap==null) return 'nd'; if(!BAS(x)) return 'v ds'; const m=x.src==='m1'?' m1':''; if(x['cr'+KT[t]]==='proy') return 'v pj'+m; const a=x['a'+KT[t]]; return 'v'+(a===2?' r2':a===1?' r1':'')+m;};
 let ULT=[];
 function filtra(){return FILAS.filter(x=>(!S.sem||x.w===S.sem)&&(!S.coord||x.o===S.coord)&&(!S.marca||x.b===S.marca)&&(!S.q||(x.c+' '+x.n).toLowerCase().includes(S.q)));}
 function pivote(L){const fechas=[...new Set(L.map(x=>x.f))].sort();const M=new Map();
@@ -250,18 +262,19 @@ function pivote(L){const fechas=[...new Set(L.map(x=>x.f))].sort();const M=new M
   const rest=[...M.values()].sort((a,b)=>a.o.localeCompare(b.o,'es')||a.n.localeCompare(b.n,'es'));return {fechas,rest};}
 function tabla(P,t){
   if(!P.rest.length) return '<div class="empty">Sin restaurantes para este filtro.</div>';
-  const k=t==='al'?'capAl':'capCe'; const we=f=>{const d=pd(f).getUTCDay();return d===0||d===6||d===5;};
+  const k='cap'+KT[t]; const we=f=>{const d=pd(f).getUTCDay();return d===0||d===6||d===5;};
   let h='<table class="pv"><thead><tr><th class="l st">Coordinador</th><th class="l st2">Restaurante</th><th>Código</th>'+
     P.fechas.map(f=>`<th class="dt${we(f)?' we':''}">${dow(f).slice(0,3)}<small>${f.slice(8,10)}/${f.slice(5,7)}</small></th>`).join('')+'</tr></thead><tbody>';
-  const tot={};
+  const tot={},totP={};
   P.rest.forEach(r=>{h+=`<tr><td class="l st mut">${esc(r.o)}</td><td class="l st2"><b>${esc(r.n)}</b></td><td class="mut">${r.c}</td>`+
     P.fechas.map(f=>{const x=r.d[f]; if(!x) return `<td class="nd${we(f)?' we':''}">·</td>`; const v=x[k]; if(v!=null) tot[f]=(tot[f]||0)+v;
-      return `<td class="${clase(x,t)}" title="${esc(detalle(x,t))}">${v==null?'—':v}</td>`;}).join('')+'</tr>';});
-  h+=`<tr class="tot"><td class="l st">Total</td><td class="l st2">${P.rest.length} restaurantes</td><td></td>`+P.fechas.map(f=>`<td>${tot[f]||0}</td>`).join('')+'</tr>';
+      const pv=x['prev'+KT[t]]; if(pv!=null) totP[f]=(totP[f]||0)+pv;
+      return `<td class="${clase(x,t)}" title="${esc(detalle(x,t))}"><span class="pv0">${pv==null?'–':pv}</span><span class="ar">→</span>${v==null?'—':v}</td>`;}).join('')+'</tr>';});
+  h+=`<tr class="tot"><td class="l st">Total</td><td class="l st2">${P.rest.length} restaurantes</td><td></td>`+P.fechas.map(f=>`<td><span class="pv0">${totP[f]==null?'–':totP[f]}</span><span class="ar">→</span>${tot[f]||0}</td>`).join('')+'</tr>';
   return h+'</tbody></table>';}
 function anchoCol(id){const el=$(id).querySelector('td.st');if(el)$(id).style.setProperty('--w1',el.offsetWidth+'px');}
 function pinta(){
-  const L=filtra(); ULT=L; const P=pivote(L);
+  const LA=filtra(); ULT=LA; const L=LA.filter(x=>!x.ln), LN=LA.filter(x=>x.ln); const P=pivote(L), PL=pivote(LN);
   const sAl=L.reduce((s,x)=>s+(x.capAl||0),0), sCe=L.reduce((s,x)=>s+(x.capCe||0),0), dias=P.fechas.length;
   const up=L.filter(x=>BAS(x)&&(x.aAl||x.aCe)).length, nd=L.filter(x=>!BAS(x)).length;
   const nf=v=>v.toLocaleString('es-ES');
@@ -270,13 +283,14 @@ function pinta(){
    <div class="kpi"><div class="k">Capacidad recomendada cena</div><div class="v">${nf(sCe)}</div><div class="d">riders-turno${dias?' · '+nf(Math.round(sCe/dias))+' por día':''}</div></div>
    <div class="kpi"><div class="k">Con refuerzo (+1/+2)</div><div class="v">${nf(up)}</div><div class="d">${nf(nd)} restaurante-día con riders del dashboard</div></div>`;
   $('tbAl').innerHTML=tabla(P,'al'); $('tbCe').innerHTML=tabla(P,'ce'); anchoCol('tbAl'); anchoCol('tbCe');
+  $('lnW').hidden=!PL.rest.length; if(PL.rest.length){ $('tbLn').innerHTML=tabla(PL,'ln'); anchoCol('tbLn'); }
   $('msg').textContent='';
 }
 $('fSem').onchange=e=>{S.sem=e.target.value;pinta();};
 $('fCoord').onchange=e=>{S.coord=e.target.value;pinta();};
 $('fMarca').onchange=e=>{S.marca=e.target.value;pinta();};
 $('fQ').oninput=e=>{S.q=e.target.value.trim().toLowerCase();pinta();};
-$('note').innerHTML=`<b>Capacidad base</b> = riders de MushDrink del tramo en el día similar de 2025 (si el restaurante no tenía MushDrink en 2025, su flota fija de entonces, nunca Uber Direct) o, si no hay histórico 2025, en el día similar de M-1; más +0 (&lt;12 % &gt;45 min), +1 (12–30 %) o +2 (&gt;30 %) según el % de pedidos &gt;45 min de ese tramo en esa misma base. <b>Capacidad recomendada</b> = el menor valor entre los riders proyectados por el dashboard en la media hora pico del tramo y la capacidad base; sin proyección para la fecha, la capacidad base. <b>Día similar 2025</b> = mismo día de la semana 52 semanas antes (festivos con el mismo festivo). <b>Día similar M-1</b> = mismo tipo de día en la misma semana del mes anterior; los festivos del restaurante cuentan como domingo y su víspera como sábado. Al regenerar la proyección del dashboard, esta pestaña y su Excel se actualizan solos.`;
+$('note').innerHTML=`<b>Capacidad base</b> = riders de MushDrink del tramo en el día similar de 2025 (si el restaurante no tenía MushDrink en 2025, su flota fija de entonces, nunca Uber Direct) o, si no hay histórico 2025, en el día similar de M-1; más +0 (&lt;12 % &gt;45 min), +1 (12–30 %) o +2 (&gt;30 %) según el % de pedidos &gt;45 min de ese tramo en esa misma base. <b>Capacidad recomendada</b> = el menor valor entre los riders proyectados por el dashboard en la media hora pico del tramo y la capacidad base; sin proyección para la fecha, la capacidad base. <b>Día similar 2025</b> = mismo día de la semana 52 semanas antes (festivos con el mismo festivo). <b>Día similar M-1</b> = mismo tipo de día en la misma semana del mes anterior; los festivos del restaurante cuentan como domingo y su víspera como sábado. <b>Restaurantes LN</b> (códigos 999…): un solo tramo de 02:00 a 04:00, en la tabla «Late Night», con base M-1 y la misma regla. Al regenerar la proyección del dashboard, esta pestaña y su Excel se actualizan solos.`;
 
 /* ---------- Excel (.xlsx) sin librerías ---------- */
 const CRC=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0;}return t;})();
@@ -299,16 +313,25 @@ function hoja(C,rows){
   return {last,xml:`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane xSplit="${C.findIndex(c=>c[0]==='Restaurante')+1}" ySplit="1" topLeftCell="${colL(C.findIndex(c=>c[0]==='Restaurante')+1)}2" activePane="bottomRight" state="frozen"/></sheetView></sheetViews><cols>${C.map((c,i)=>`<col min="${i+1}" max="${i+1}" width="${c[3]}" customWidth="1"/>`).join('')}</cols><sheetData>${sd}</sheetData>${rows.length?`<autoFilter ref="A1:${last}"/>`:''}</worksheet>`};
 }
 function descargaExcel(){
-  const L=[...ULT].sort((a,b)=>a.o.localeCompare(b.o,'es')||a.f.localeCompare(b.f)||a.n.localeCompare(b.n,'es'));
-  const P=pivote(L);
+  const LA=[...ULT].sort((a,b)=>a.o.localeCompare(b.o,'es')||a.f.localeCompare(b.f)||a.n.localeCompare(b.n,'es'));
+  const L=LA.filter(x=>!x.ln), LNr=LA.filter(x=>x.ln);
+  const P=pivote(L), PL=pivote(LNr);
   const fte=x=>x.src==='2025'?'2025 · día similar':x.src==='m1'?'M-1 · día similar'+(x.sust?' (sustituto)':''):x.src==='dash'?'Riders necesarios dashboard':x.src==='dashref'?'Riders necesarios dashboard (ref. '+fdm(x.ref)+')':x.src==='act'?'Riders actuales dashboard ('+fdm(x.ref)+')':'Sin datos';
   const s25=(x,k)=>BAS(x)?x[k]:null;
-  const est=(x,t)=>{if(!x)return 10;const cap=t==='al'?x.capAl:x.capCe;if(cap==null)return 10;if(!BAS(x))return 9;if((t==='al'?x.crAl:x.crCe)==='proy')return 11;const a=t==='al'?x.aAl:x.aCe;return a===2?8:a===1?7:10;};
+  const est=(x,t)=>{if(!x)return 10;const K=KT[t];const cap=x['cap'+K];if(cap==null)return 10;if(!BAS(x))return 9;if(x['cr'+K]==='proy')return 11;const a=x['a'+K];return a===2?8:a===1?7:10;};
   const crit=(x,K)=>!BAS(x)?fte(x):x['cr'+K]==='proy'?'Proyección media hora pico (menor que '+bl(x)+' + ajuste)':x['cr'+K]==='base<=proy'?bl(x)+' + ajuste (menor o igual que la proyección pico)':bl(x)+' + ajuste (sin proyección para la fecha)';
-  const piv=t=>[['Coordinador',r=>r.o,0,16],['Zona',r=>r.z,0,20],['Marca',r=>r.b,0,7],['Código',r=>r.c===''?null:+r.c,0,9],['Restaurante',r=>r.n,0,34]]
-    .concat(P.fechas.map(f=>[dow(f).slice(0,3)+' '+f.slice(8,10)+'/'+f.slice(5,7),r=>{const x=r.d[f];return x?(t==='al'?x.capAl:x.capCe):null;},r=>est(r.d[f],t),9]));
-  const totRow=t=>{const o={o:'Total',z:'',b:'',c:'',n:P.rest.length+' restaurantes',d:{}};P.fechas.forEach(f=>{o.d[f]={src:'2025',aAl:0,aCe:0,capAl:P.rest.reduce((s,r)=>s+((r.d[f]||{}).capAl||0),0),capCe:P.rest.reduce((s,r)=>s+((r.d[f]||{}).capCe||0),0)};});return o;};
-  const HA=hoja(piv('al'),P.rest.concat([totRow('al')])), HC=hoja(piv('ce'),P.rest.concat([totRow('ce')]));
+  const piv=(t,P)=>[['Coordinador',r=>r.o,0,16],['Zona',r=>r.z,0,20],['Marca',r=>r.b,0,7],['Código',r=>r.c===''?null:+r.c,0,9],['Restaurante',r=>r.n,0,34]]
+    .concat(P.fechas.map(f=>[dow(f).slice(0,3)+' '+f.slice(8,10)+'/'+f.slice(5,7),r=>{const x=r.d[f];return x?x['cap'+KT[t]]:null;},r=>est(r.d[f],t),9]));
+  const totRow=(t,P)=>{const o={o:'Total',z:'',b:'',c:'',n:P.rest.length+' restaurantes',d:{}};P.fechas.forEach(f=>{const z={src:'2025',aAl:0,aCe:0,aLn:0};for(const K of ['Al','Ce','Ln'])z['cap'+K]=P.rest.reduce((s,r)=>s+((r.d[f]||{})['cap'+K]||0),0);o.d[f]=z;});return o;};
+  const HA=hoja(piv('al',P),P.rest.concat([totRow('al',P)])), HC=hoja(piv('ce',P),P.rest.concat([totRow('ce',P)]));
+  const HL=PL.rest.length?hoja(piv('ln',PL),PL.rest.concat([totRow('ln',PL)])):null;
+  const CL=[['Coordinador',x=>x.o,0,16],['Zona',x=>x.z,0,20],['Marca',x=>x.b,0,7],['Código',x=>+x.c,0,9],['Restaurante',x=>x.n,0,36],['Semana',x=>x.w,0,8],['Día',x=>dow(x.f),0,11],['Fecha',x=>fdm(x.f),0,11],
+    ['Base',x=>BAS(x)?bl(x):'',0,7],['Día similar (base)',x=>BAS(x)?dow(x.dRef)+' '+fdm(x.dRef)+(x.sust?' (sustituto)':''):'',0,24],
+    ['Pedidos base late night (02:00–04:00)',x=>s25(x,'pLn'),0,14],['% tiempo de pedido >45 min late night (base)',x=>s25(x,'qLn'),2,14],['Riders base late night (02:00–04:00)',x=>s25(x,'rLn'),0,14],['Ajuste late night (+0 / +1 / +2)',x=>s25(x,'aLn'),0,11],['Capacidad base late night (riders + ajuste)',x=>s25(x,'cbLn'),0,14],
+    ['Riders proyectados media hora pico late night (dashboard)',x=>x.pkLn,0,15],['Media hora pico late night',x=>x.pkSLn==null?'':slh(x.pkSLn)+'–'+slh(x.pkSLn+1),0,12],
+    ['Capacidad recomendada 2026 Late Night (02:00–04:00)',x=>x.capLn,4,16,1],['Criterio late night',x=>crit(x,'Ln'),0,36],
+    ['Pedidos proyectados late night (dashboard)',x=>x.ppLn,0,14],['Fuente de la capacidad',fte,0,30],['Observación',x=>x.obs||'',0,50]];
+  const HDL=LNr.length?hoja(CL,LNr):null;
   const C=[['Coordinador',x=>x.o,0,16],['Zona',x=>x.z,0,20],['Marca',x=>x.b,0,7],['Código',x=>+x.c,0,9],['Restaurante',x=>x.n,0,36],['Semana',x=>x.w,0,8],['Día',x=>dow(x.f),0,11],['Fecha',x=>fdm(x.f),0,11],
     ['Base',x=>BAS(x)?bl(x):'',0,7],['Día similar (base)',x=>BAS(x)?dow(x.dRef)+' '+fdm(x.dRef)+(x.sust?' (sustituto)':''):'',0,24],['Flota contada (base)',x=>BAS(x)?x.flota:'',0,22],
     ['Pedidos base almuerzo (13:00–16:00)',x=>s25(x,'pAl'),0,13],['% tiempo de pedido >45 min almuerzo (base)',x=>s25(x,'qAl'),2,14],['Riders base almuerzo (13:00–16:00)',x=>s25(x,'rAl'),0,13],['Ajuste almuerzo (+0 / +1 / +2)',x=>s25(x,'aAl'),0,11],['Capacidad base almuerzo (riders + ajuste)',x=>s25(x,'cbAl'),0,14],
@@ -323,15 +346,16 @@ function descargaExcel(){
   const critTxt=[['Capacidad recomendada','Capacidad base = riders base del tramo + ajuste según el % de pedidos >45 min del mismo tramo en la base (<12 % → +0 · 12–30 % → +1 · >30 % → +2). Capacidad recomendada = el MENOR valor entre los riders proyectados por el dashboard en la media hora pico del tramo (la de más pedidos proyectados) y la capacidad base. Si el dashboard no tiene proyección para la fecha, la capacidad base.'],
     ['Base 2025','Día similar de 2025: mismo día de la semana 52 semanas antes. Festivos (08/12, 24/12, 25/12, 31/12, 01/01, 06/01) con el mismo festivo del año anterior; si el día equivalente cae en festivo de 2025, el mismo día de la semana anterior (puente del 07/12 con el 08/12/2025). Riders: distintos de MushDrink que entregaron en el tramo; si el restaurante no tenía MushDrink en 2025, los de su flota fija (KAIXO, Catcher, DENEB, WEGO o propios). Nunca Uber Direct, Glovo/Uber Eats marketplace ni cancelados.'],
     ['Base M-1','Restaurantes sin histórico 2025 o fechas sin datos 2025 cargados: día similar de M-1 = el día del mes anterior con el mismo tipo de día más cercano al mismo día de la semana de la misma semana (1.er martes → 1.er martes). Festivos del restaurante (nacionales, autonómicos y locales) cuentan como domingo y su víspera como sábado, tanto en la fecha 2026 como en M-1. Si ese día aún no tiene datos, el último día del mismo tipo con datos (sustituto). Riders: riders de MushDrink que entregaron en el tramo ese día. % >45 min sobre los pedidos de ese tramo.'],
+    ['Restaurantes LN','Los restaurantes Late Night (códigos 999…) tienen un solo tramo, de 02:00 a 04:00 (madrugada del día operativo), en las hojas «Late Night» y «Detalle Late Night». Base siempre M-1 (no tienen histórico 2025) y la misma regla de ajuste y proyección del pico.'],
     ['% >45 min','Pedidos del tramo con tiempo total de pedido >45 min, sin programados (2025: solo los entregados por los riders contados).'],
     ['Colores (hojas Almuerzo y Cena)','Verde = proyección de la media hora pico (menor que base + ajuste) · naranja claro = base +1 · naranja fuerte = base +2 · azul en cursiva = riders necesarios del dashboard (sin base 2025 ni M-1). La hoja Detalle indica la base (2025 o M-1) de cada celda.'],
     ['Filtro aplicado',[S.sem||'Todas las semanas',S.coord||'Todos los coordinadores',S.marca||'',S.q?('búsqueda «'+S.q+'»'):''].filter(Boolean).join(' · ')],
     ['Generado',new Date().toLocaleString('es-ES')+(PA&&PA.generado?' · proyección '+PA.generado:'')]];
   const HK=hoja([['Criterio',x=>x[0],5,34],['Detalle',x=>x[1],6,110]],critTxt);
   const styles='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="0.0%"/></numFmts><fonts count="4"><font><sz val="10"/><name val="Arial"/></font><font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Arial"/></font><font><b/><sz val="10"/><name val="Arial"/></font><font><i/><sz val="10"/><color rgb="FF3F4AA8"/><name val="Arial"/></font></fonts><fills count="8"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF00857A"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFF08A3C"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFDEBDD"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFE8CC"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFF8C9A0"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFDDF3E6"/></patternFill></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="12"><xf fontId="0"/><xf fontId="1" fillId="2" applyFont="1" applyFill="1"><alignment wrapText="1" vertical="center" horizontal="center"/></xf><xf numFmtId="164" fontId="0" applyNumberFormat="1"/><xf fontId="1" fillId="3" applyFont="1" applyFill="1"><alignment wrapText="1" vertical="center"/></xf><xf fontId="2" fillId="4" applyFont="1" applyFill="1"><alignment horizontal="center"/></xf><xf fontId="2" applyFont="1"><alignment vertical="top"/></xf><xf fontId="0"><alignment wrapText="1" vertical="top"/></xf><xf fontId="0" fillId="5" applyFill="1"><alignment horizontal="center"/></xf><xf fontId="2" fillId="6" applyFont="1" applyFill="1"><alignment horizontal="center"/></xf><xf fontId="3" applyFont="1"><alignment horizontal="center"/></xf><xf fontId="0"><alignment horizontal="center"/></xf><xf fontId="2" fillId="7" applyFont="1" applyFill="1"><alignment horizontal="center"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
-  const S4=[['Almuerzo',HA],['Cena',HC],['Detalle',HD],['Criterios',HK]];
+  const S4=[['Almuerzo',HA],['Cena',HC]].concat(HL?[['Late Night',HL]]:[]).concat([['Detalle',HD]]).concat(HDL?[['Detalle Late Night',HDL]]:[]).concat([['Criterios',HK]]);
   const ct='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'+S4.map((s,i)=>`<Override PartName="/xl/worksheets/sheet${i+1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')+'<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>';
-  const wbx='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>'+S4.map((s,i)=>`<sheet name="${s[0]}" sheetId="${i+1}" r:id="rId${i+1}"/>`).join('')+'</sheets><definedNames>'+S4.slice(0,3).map((s,i)=>`<definedName name="_xlnm._FilterDatabase" localSheetId="${i}" hidden="1">'${s[0]}'!$A$1:$${s[1].last.replace(/(\d+)$/,'$$$1')}</definedName>`).join('')+'</definedNames></workbook>';
+  const wbx='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>'+S4.map((s,i)=>`<sheet name="${s[0]}" sheetId="${i+1}" r:id="rId${i+1}"/>`).join('')+'</sheets><definedNames>'+S4.slice(0,-1).map((s,i)=>`<definedName name="_xlnm._FilterDatabase" localSheetId="${i}" hidden="1">'${s[0]}'!$A$1:$${s[1].last.replace(/(\d+)$/,'$$$1')}</definedName>`).join('')+'</definedNames></workbook>';
   const rels='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+S4.map((s,i)=>`<Relationship Id="rId${i+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i+1}.xml"/>`).join('')+`<Relationship Id="rId${S4.length+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`;
   const files=[['[Content_Types].xml',ct],['_rels/.rels','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'],
     ['xl/workbook.xml',wbx],['xl/_rels/workbook.xml.rels',rels]].concat(S4.map((s,i)=>['xl/worksheets/sheet'+(i+1)+'.xml',s[1].xml]),[['xl/styles.xml',styles]]);
@@ -339,7 +363,7 @@ function descargaExcel(){
   const a=document.createElement('a');a.href=URL.createObjectURL(zip(files));
   a.download='Ajustes_de_Capacidad'+(S.coord?'_'+nom(S.coord):'')+(S.sem?'_'+S.sem:'_dic_ene')+'.xlsx';
   document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1000);
-  $('msg').textContent='✓ Excel descargado: '+P.rest.length+' restaurantes × '+P.fechas.length+' días (hojas Almuerzo, Cena, Detalle y Criterios).';
+  $('msg').textContent='✓ Excel descargado: '+P.rest.length+' restaurantes × '+P.fechas.length+' días'+(PL.rest.length?' + '+PL.rest.length+' LN en la hoja «Late Night»':'')+'.';
 }
 $('bXls').onclick=descargaExcel;
 pinta();

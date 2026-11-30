@@ -15,6 +15,107 @@ MARK = '<!-- AJUSTES_CAPACIDAD -->'
 NOMBRE = 'Ajustes de Capacidad'
 
 
+# ---------------------------------------------------------------------------------------------
+# Aviso desde HD «con cupo libre»: los pedidos con aviso > 6 min confirmados cuando NO había cupo
+# libre de riders en la tienda (pedidos en curso >= riders trabajando ±30 min, mismo criterio que
+# «Evolución del negocio») no cuentan en el aviso medio de «Operativa restaurantes» ni en el aviso
+# HD por franja de «Proyección vs mes anterior».
+AV_UMB = 360        # 6 min
+OCUP = 28 * 60      # un pedido ocupa la flota 28 min desde que se crea
+def _grab(doc, name):
+    m = re.search(r'(?:const|let|var)\s+' + name + r'\s*=\s*', doc)
+    if not m: return None, None, None
+    v, e = json.JSONDecoder().raw_decode(doc[m.end():])
+    return v, m.end(), m.end() + e
+
+def _sec(s):
+    import calendar
+    return calendar.timegm((int(s[0:4]), int(s[5:7]), int(s[8:10]), int(s[11:13]), int(s[14:16]), int(s[17:19]), 0, 0, 0))
+
+def sin_cupo(AV, AGG):
+    """{fecha: {código: [índices de pedidos con aviso > 6 min sin cupo libre]}}"""
+    data = (AGG or {}).get('data', {})
+    out = {}
+    for D, byC in AV.items():
+        for c, L in byC.items():
+            dat = data.get(f'{c}|{D}')
+            if dat is None: continue          # sin datos de riders ese día: no se marca nada
+            sl = {}
+            for i in range(0, len(dat), 3):
+                k = dat[i + 1]; k = k + 96 if k < 28 else k
+                sl.setdefault(k, set()).add(dat[i])
+            occ = [(_sec(o[2]), _sec(o[2]) + OCUP) for o in L]
+            idx = []
+            for n, o in enumerate(L):
+                if (o[3] or 0) <= AV_UMB: continue
+                t = _sec(o[1]); busy = sum(1 for a, b in occ if a <= t < b)
+                s = (int(o[1][11:13]) * 60 + int(o[1][14:16])) // 15; s = s + 96 if s < 28 else s
+                u = set()
+                for k in range(s - 2, s + 3): u |= sl.get(k, set())
+                if len(u) == 0 or busy >= len(u): idx.append(n)
+            if idx: out.setdefault(D, {})[c] = idx
+    return out
+
+def ajustar_aviso(docs):
+    kO = next((n for n, d in enumerate(docs) if re.search(r'(?:const|let|var)\s+AVHD\s*=', d)), None)
+    kA = next((n for n, d in enumerate(docs) if re.search(r'(?:const|let|var)\s+AGG\s*=', d)), None)
+    if kO is None or kA is None:
+        print('Aviso: faltan AVHD o AGG; no se ajusta el aviso desde HD.'); return
+    AV, s0, e0 = _grab(docs[kO], 'AVHD'); AGG, _, _ = _grab(docs[kA], 'AGG')
+    SC = sin_cupo(AV, AGG)
+    nsc = sum(len(v) for x in SC.values() for v in x.values())
+    # 1) Operativa restaurantes: se marcan los pedidos y se excluyen del aviso medio
+    d = docs[kO]
+    d = re.sub(r'\n?/\*AVSC\*/.*?/\*/AVSC\*/', '', d, flags=re.S)
+    AV, s0, e0 = _grab(d, 'AVHD')
+    j = e0 + (1 if d[e0:e0 + 1] == ';' else 0)
+    bloque = ('\n/*AVSC*/const AVSC=' + json.dumps(SC, separators=(',', ':')) +
+              ';(function(){for(const D in AVSC){const X=AVHD[D];if(!X)continue;for(const c in AVSC[D]){const L=X[c];if(!L)continue;'
+              'for(const i of AVSC[D][c])if(L[i])L[i].sc=1;}}})();/*/AVSC*/')
+    d = d[:j] + bloque + d[j:]
+    reps = [
+        ("function avhdMean(list){ if(!list.length) return null; let s=0; for(const o of list) s+=o[3]; return s/list.length/60; }",
+         "function avhdMean(list){ let s=0,n=0; for(const o of list){ if(o.sc) continue; s+=o[3]; n++; } return n?s/n/60:null; }"),
+        ("if(o[3]>600) k++;", "if(o[3]>600&&!o.sc) k++;"),
+        ("' pedidos · media '+avhdFmt(avhdMean(L));",
+         "' pedidos · media '+avhdFmt(avhdMean(L))+(L.filter(o=>o.sc).length?' · '+L.filter(o=>o.sc).length+' con aviso >6 min sin cupo libre de riders (fuera de la media)':'');"),
+        ("tip:'Minutos medios entre la hora en que el pedido se confirma",
+         "tip:'Sin contar los pedidos con aviso >6 min confirmados cuando no había cupo libre de riders en la tienda (pedidos en curso ≥ riders trabajando ±30 min). Minutos medios entre la hora en que el pedido se confirma"),
+    ]
+    for a, b in reps:
+        if b in d: continue
+        if a in d: d = d.replace(a, b)
+        else: print('Aviso: no se encontró en Operativa restaurantes:', a[:60])
+    docs[kO] = d
+    # 2) Proyección vs mes anterior: aviso HD por franja (M-1) sin esos pedidos
+    kP = next((n for n, x in enumerate(docs) if re.search(r'(?:const|let|var)\s+A\s*=\s*\{"P"', x)), None)
+    if kP is not None:
+        A, a0, a1 = _grab(docs[kP], 'A'); cambios = 0
+        for f, byC in (A.get('M') or {}).items():
+            for c, slots in byC.items():
+                L = (AV.get(f) or {}).get(c) or []
+                if not L: continue
+                excl = set((SC.get(f) or {}).get(c) or [])
+                acc = {}
+                for n, o in enumerate(L):
+                    if n in excl: continue
+                    hh, mm = int(o[1][11:13]), int(o[1][14:16]); s = hh * 2 + (1 if mm >= 30 else 0) + (48 if hh < 7 else 0)
+                    acc.setdefault(str(s), []).append(o[3])
+                for s, v in slots.items():
+                    if not isinstance(v, list) or len(v) < 4: continue
+                    x = acc.get(s); nv = round(sum(x) / len(x) / 60, 1) if x else None
+                    if v[3] != nv: v[3] = nv; cambios += 1
+        dp = docs[kP]
+        dp = dp[:a0] + json.dumps(A, ensure_ascii=False, separators=(',', ':')) + dp[a1:]
+        a, b = ("Media desde que el cliente confirma el pedido hasta que llega a la API de HD, pedidos de la franja.",
+                "Media desde que el cliente confirma el pedido hasta que llega a la API de HD, pedidos de la franja, sin los pedidos con aviso >6 min confirmados cuando no había cupo libre de riders en la tienda.")
+        if b not in dp and a in dp: dp = dp.replace(a, b)
+        docs[kP] = dp
+        print(f'Aviso HD ajustado: {nsc} pedidos >6 min sin cupo libre excluidos · {cambios} franjas M-1 recalculadas en «Proyección vs mes anterior».')
+    else:
+        print(f'Aviso HD ajustado en Operativa restaurantes: {nsc} pedidos >6 min sin cupo libre excluidos.')
+
+
 def main():
     path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, 'mushdrink', 'index.html')
     html = open(path, encoding='utf-8').read()
@@ -89,6 +190,14 @@ def main():
                 ser2 = json.dumps(docs2, ensure_ascii=False).replace('</', '<\\/')
                 out = out[:i1] + ser2 + out[i1 + e1:]
                 print(f'Gráfica de stacking (< 2 min) añadida a «Agrupación de pedidos» (pestaña {ka}).')
+
+    # aviso desde HD con cupo libre (Operativa restaurantes y Proyección vs mes anterior)
+    i2 = out.index('const DOCS=') + len('const DOCS=')
+    docs3, e2 = json.JSONDecoder().raw_decode(out[i2:])
+    antes = list(docs3)
+    ajustar_aviso(docs3)
+    if docs3 != antes:
+        out = out[:i2] + json.dumps(docs3, ensure_ascii=False).replace('</', '<\\/') + out[i2 + e2:]
 
     if out != html:
         open(path, 'w', encoding='utf-8').write(out)
