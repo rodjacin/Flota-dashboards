@@ -841,6 +841,25 @@ window._facRender = function() {
   // Render filter bar + table
   var selQ = document.getElementById('facSelQ') ? document.getElementById('facSelQ').value : (qKeys[qKeys.length-1] || '');
   var selCoord = document.getElementById('facSelCoord') ? document.getElementById('facSelCoord').value : '';
+  var selSearch = document.getElementById('facSearch') ? document.getElementById('facSearch').value : '';
+
+  // Build rider-per-restaurant index for search (from AGG)
+  var riderNames = AGG && AGG.riders ? AGG.riders : [];
+  // ridersByRest[code] = Set of rider names that have delivered there (across all dates in data)
+  var ridersByRest = {};
+  if (AGG && AGG.data) {
+    Object.keys(AGG.data).forEach(function(key) {
+      var parts = key.split('|'); var code = parts[0];
+      var slotData = AGG.data[key];
+      if (!ridersByRest[code]) ridersByRest[code] = {};
+      if (Array.isArray(slotData)) {
+        for (var i = 0; i < slotData.length; i += 3) {
+          var rn = riderNames[slotData[i]];
+          if (rn) ridersByRest[code][rn.toLowerCase()] = 1;
+        }
+      }
+    });
+  }
 
   var html = '<div style="padding:12px 16px">';
   html += '<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px">';
@@ -862,6 +881,14 @@ window._facRender = function() {
   });
   html += '</select></div>';
 
+  // Search box (restaurant name or rider)
+  html += '<div style="display:flex;flex-direction:column;gap:3px"><span style="font-size:10.5px;font-weight:650;color:#5E7471;text-transform:uppercase;letter-spacing:.3px">Buscar restaurante o rider</span>';
+  html += '<div style="position:relative;display:flex;align-items:center">';
+  html += '<span style="position:absolute;left:8px;color:#9CAEAB;font-size:13px;pointer-events:none">🔍</span>';
+  html += '<input id="facSearch" type="text" placeholder="Nombre restaurante o rider…" value="' + selSearch.replace(/"/g,'&quot;') + '" oninput="window._facFilterSearch(this.value)" style="font:inherit;padding:5px 8px 5px 28px;border:1px solid #DCE9E6;border-radius:8px;background:#fff;color:#16302C;min-width:210px">';
+  html += '<button id="facSearchClear" onclick="document.getElementById(\'facSearch\').value=\'\';window._facFilterSearch(\'\')" style="display:' + (selSearch ? 'flex' : 'none') + ';position:absolute;right:6px;border:none;background:none;color:#9CAEAB;cursor:pointer;font-size:14px;padding:0;align-items:center">✕</button>';
+  html += '</div></div>';
+
   // Download button
   html += '<div style="display:flex;flex-direction:column;gap:3px;margin-left:auto"><span style="font-size:10.5px;font-weight:650;color:#5E7471;text-transform:uppercase;letter-spacing:.3px">&nbsp;</span>';
   html += '<button onclick="window._facDownload()" style="display:inline-flex;align-items:center;gap:6px;border:1px solid #14A394;background:#14A394;color:#fff;font:inherit;font-size:12.5px;font-weight:650;padding:6px 13px;border-radius:9px;cursor:pointer">⤓ Descargar reporte</button>';
@@ -871,11 +898,19 @@ window._facRender = function() {
   // Get dates for selected quincena
   var qDates = (quincenas[selQ] || { dates: [] }).dates;
 
-  // Filter restaurants by coordinator
+  // Filter restaurants by coordinator + search term
+  var searchLow = selSearch.trim().toLowerCase();
   var restCodes = Object.keys(byRestDate).filter(function(c) {
     if (selCoord && RCOORD[c] !== selCoord) return false;
     // must have at least 1 order in the selected quincena
-    return qDates.some(function(d) { return byRestDate[c][d] && byRestDate[c][d].orders > 0; });
+    if (!qDates.some(function(d) { return byRestDate[c][d] && byRestDate[c][d].orders > 0; })) return false;
+    // search filter: match restaurant name OR rider name
+    if (searchLow) {
+      var nameMatch = (RNAMES[c] || c).toLowerCase().indexOf(searchLow) >= 0;
+      var riderMatch = ridersByRest[c] && Object.keys(ridersByRest[c]).some(function(rn) { return rn.indexOf(searchLow) >= 0; });
+      if (!nameMatch && !riderMatch) return false;
+    }
+    return true;
   });
   restCodes.sort(function(a,b) {
     var na = RNAMES[a] || a, nb = RNAMES[b] || b;
@@ -894,7 +929,7 @@ window._facRender = function() {
     });
     html += '<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:12px">';
     html += '<div style="background:#fff;border:1px solid #DCE9E6;border-radius:12px;padding:10px 12px"><div style="font-size:10.5px;font-weight:650;color:#5E7471;text-transform:uppercase;letter-spacing:.3px">Total pedidos</div><div style="font-size:22px;font-weight:750;margin-top:2px">' + totalOrders.toLocaleString('es') + '</div><div style="font-size:11.5px;color:#5E7471">' + (quincenas[selQ]||{label:''}).label + '</div></div>';
-    html += '<div style="background:#fff;border:1px solid #DCE9E6;border-radius:12px;padding:10px 12px"><div style="font-size:10.5px;font-weight:650;color:#5E7471;text-transform:uppercase;letter-spacing:.3px">Restaurantes</div><div style="font-size:22px;font-weight:750;margin-top:2px">' + totalRest + '</div><div style="font-size:11.5px;color:#5E7471">' + (selCoord || 'todos los coordinadores') + '</div></div>';
+    html += '<div style="background:#fff;border:1px solid #DCE9E6;border-radius:12px;padding:10px 12px"><div style="font-size:10.5px;font-weight:650;color:#5E7471;text-transform:uppercase;letter-spacing:.3px">Restaurantes</div><div id="facKpiRest" style="font-size:22px;font-weight:750;margin-top:2px">' + totalRest + '</div><div style="font-size:11.5px;color:#5E7471">' + (selCoord || 'todos los coordinadores') + '</div></div>';
     html += '<div style="background:#fff;border:1px solid #DCE9E6;border-radius:12px;padding:10px 12px"><div style="font-size:10.5px;font-weight:650;color:#5E7471;text-transform:uppercase;letter-spacing:.3px">Días con datos</div><div style="font-size:22px;font-weight:750;margin-top:2px">' + qDates.length + '</div><div style="font-size:11.5px;color:#5E7471">de ' + qDates[0] + ' a ' + qDates[qDates.length-1] + '</div></div>';
     html += '</div>';
 
@@ -915,7 +950,7 @@ window._facRender = function() {
 
     restCodes.forEach(function(c, idx) {
       var rowTotal = 0;
-      var rowHtml = '<tr style="' + (idx%2===0?'background:#fff':'background:#F9FCFB') + '">';
+      var rowHtml = '<tr data-code="' + c + '" style="' + (idx%2===0?'background:#fff':'background:#F9FCFB') + '">';
       rowHtml += '<td style="position:sticky;left:0;z-index:2;background:' + (idx%2===0?'#fff':'#F9FCFB') + ';padding:5px 10px;border-bottom:1px solid #EEF4F3;text-align:left;white-space:nowrap;font-weight:500">' + (RNAMES[c] || c) + '</td>';
       rowHtml += '<td style="padding:5px 10px;border-bottom:1px solid #EEF4F3;text-align:left;white-space:nowrap;color:#5E7471">' + (RCOORD[c] || '—') + '</td>';
       qDates.forEach(function(d) {
@@ -946,8 +981,43 @@ window._facRender = function() {
   html += '</div>';
   sec.innerHTML = html;
 
-  // Store state for download
-  window._facState = { quincenas: quincenas, selQ: selQ, selCoord: selCoord, byRestDate: byRestDate, RNAMES: RNAMES, RCOORD: RCOORD, AVHD: AVHD, AGG: AGG };
+  // Store state for download + search
+  window._facState = { quincenas: quincenas, selQ: selQ, selCoord: selCoord, selSearch: selSearch, byRestDate: byRestDate, RNAMES: RNAMES, RCOORD: RCOORD, AVHD: AVHD, AGG: AGG, ridersByRest: ridersByRest };
+};
+
+/* Fast in-place search filter — no full re-render */
+window._facFilterSearch = function(val) {
+  var clearBtn = document.getElementById('facSearchClear');
+  if (clearBtn) clearBtn.style.display = val ? 'flex' : 'none';
+
+  var searchLow = val.trim().toLowerCase();
+  var tbody = document.querySelector('#facSec tbody');
+  if (!tbody) { window._facRender(); return; }
+
+  var st = window._facState;
+  if (!st) return;
+
+  // Show/hide rows; last row (totals) always visible
+  var rows = tbody.querySelectorAll('tr');
+  var visCount = 0;
+  rows.forEach(function(tr, idx) {
+    if (idx === rows.length - 1) return; // totals row
+    var restName = (tr.querySelector('td:first-child') || {}).textContent || '';
+    var restCode = tr.getAttribute('data-code') || '';
+    if (!searchLow) {
+      tr.style.display = '';
+      visCount++;
+      return;
+    }
+    var nameMatch = restName.toLowerCase().indexOf(searchLow) >= 0;
+    var riderMatch = st.ridersByRest && st.ridersByRest[restCode] && Object.keys(st.ridersByRest[restCode]).some(function(rn) { return rn.indexOf(searchLow) >= 0; });
+    if (nameMatch || riderMatch) { tr.style.display = ''; visCount++; }
+    else tr.style.display = 'none';
+  });
+
+  // Update restaurant count KPI inline
+  var kpiRest = document.getElementById('facKpiRest');
+  if (kpiRest) kpiRest.textContent = visCount;
 };
 
 window._facDownload = function() {
