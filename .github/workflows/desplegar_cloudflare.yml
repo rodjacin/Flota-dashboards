@@ -16,7 +16,7 @@ on:
     types: [completed]
   push:
     branches: [main]
-    paths: ["gra-mad-nom-alc/**", "sab/**", "index.html", "wrangler.jsonc", "automatizacion/build_cloudflare.py"]
+    paths: ["gra-mad-nom-alc/**", "sab/**", "index.html", "wrangler.jsonc", "automatizacion/build_cloudflare.py", "automatizacion/ajustes_capacidad/**"]
 
 permissions:
   contents: read
@@ -67,6 +67,10 @@ jobs:
         if: steps.chk.outputs.ok == '1'
         with:
           node-version: "22"
+
+      - name: Pestaña «Ajustes de Capacidad» (Planificación)
+        if: steps.chk.outputs.ok == '1'
+        run: python3 automatizacion/ajustes_capacidad/instalar_ajustes_capacidad.py mushdrink/index.html || echo "::warning::No se pudo añadir la pestaña Ajustes de Capacidad; se publica el panel sin ella."
 
       - name: Construir dist/
         if: steps.chk.outputs.ok == '1'
