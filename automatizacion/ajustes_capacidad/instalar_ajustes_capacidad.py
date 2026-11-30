@@ -70,6 +70,26 @@ def main():
         else:
             print('Aviso: no se pudo exponer window.MD_DOCS; revisa que el contenedor lo defina.')
 
+    # gráfica «% de pedidos puestos en camino en < 2 min» en la pestaña Agrupación de pedidos
+    sp = os.path.join(HERE, 'stacking_2min.html')
+    if os.path.exists(sp):
+        snip = open(sp, encoding='utf-8').read()
+        i1 = out.index('const DOCS=') + len('const DOCS=')
+        docs2, e1 = json.JSONDecoder().raw_decode(out[i1:])
+        ka = next((n for n, d in enumerate(docs2) if '<title>Agrupación de pedidos' in d), None)
+        if ka is None:
+            print('Aviso: no está la pestaña «Agrupación de pedidos»; no se añade la gráfica de stacking.')
+        else:
+            d = docs2[ka]
+            d = re.sub(r'<!-- STK2MIN -->.*?<!-- /STK2MIN -->\n?', '', d, flags=re.S)
+            j = d.rfind('</body>')
+            d = (d[:j] + snip + d[j:]) if j >= 0 else d + snip
+            if d != docs2[ka]:
+                docs2[ka] = d
+                ser2 = json.dumps(docs2, ensure_ascii=False).replace('</', '<\\/')
+                out = out[:i1] + ser2 + out[i1 + e1:]
+                print(f'Gráfica de stacking (< 2 min) añadida a «Agrupación de pedidos» (pestaña {ka}).')
+
     if out != html:
         open(path, 'w', encoding='utf-8').write(out)
     print(f'«{NOMBRE}» {accion} · {path}')
