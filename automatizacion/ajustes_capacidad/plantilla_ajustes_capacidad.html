@@ -548,8 +548,9 @@ function renderIncentivos(coordFilter) {
     }
     const top10 = [];
     const excluidos = [];
+    const topLimit = coordFilter ? Infinity : 10;
     for(const r of withPeso){
-      if(top10.length>=10) break;
+      if(top10.length>=topLimit) break;
       if(!r.coord || r.coord==='' || r.coord==='—' || r.coord==='–'){
         excluidos.push({...r, acamSecs: null, sinCoord: true});
         continue;
@@ -585,6 +586,8 @@ function renderIncentivos(coordFilter) {
     if (top10.length === 0) {
       html += '<p style="color:#888;font-size:13px;margin:0">Sin restaurantes con >45% ese día.</p>';
     } else {
+      if (!coordFilter) html += '<div style="font-size:11px;color:#888;margin-bottom:4px">Top 10 · ' + top10.length + ' restaurantes mostrados</div>';
+      else html += '<div style="font-size:11px;color:#888;margin-bottom:4px">' + top10.length + ' restaurante' + (top10.length!==1?'s':'') + ' de ' + incEsc(coordFilter) + '</div>';
       html += '<table style="width:100%;border-collapse:collapse;font-size:12px">';
       html += '<thead><tr style="background:#f3f4f6">';
       html += '<th style="text-align:left;padding:4px 6px;border-bottom:1px solid #e5e7eb">#</th>';
