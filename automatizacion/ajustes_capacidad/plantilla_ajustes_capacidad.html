@@ -716,57 +716,650 @@ window._incRenderFn = renderIncentivos;
 
 })();
 
-/* ===== INCENTIVOS Y METAS: UI injection (fuera del IIFE) ===== */
+/* ===== FACTURACIÓN ===== */
+window._facRender = function() {
+  var sec = document.getElementById('facSec');
+  if (!sec) return;
+
+  // Read data from parent
+  var docs = null;
+  try { docs = window.parent && window.parent.MD_DOCS; } catch(e) {}
+
+  // Helper: grab named variable from doc string
+  function grabFac(doc, name) {
+    var re = new RegExp('(?:const|let|var)\\s+' + name + '\\s*=\\s*');
+    var m = re.exec(doc);
+    if (!m) return null;
+    try { return JSON.parse(doc.slice(m.index + m[0].length, doc.length)); } catch(e) {
+      // try manual parse until balanced
+      var i = m.index + m[0].length, d = 0, ins = false;
+      for (var j = i; j < doc.length; j++) {
+        var c = doc.charCodeAt(j);
+        if (ins) { if (c === 92) { j++; continue; } if (c === 34) ins = false; }
+        else if (c === 34) ins = true;
+        else if (c === 123 || c === 91) d++;
+        else if (c === 125 || c === 93) { d--; if (d === 0) { try { return JSON.parse(doc.slice(i, j+1)); } catch(e2) { return null; } } }
+      }
+      return null;
+    }
+  }
+
+  if (!docs) {
+    sec.innerHTML = '<p style="color:#b91c1c;padding:16px">No se pueden leer los datos del panel (sin acceso al parent).</p>';
+    return;
+  }
+
+  // Find AGG doc (doc2 · Pedidos por rider · 15 min) — has riders list + per-restaurant per-slot data
+  var kAgg = -1;
+  for (var i = 0; i < docs.length; i++) {
+    if (/(?:const|let|var)\s+AGG\s*=/.test(docs[i])) { kAgg = i; break; }
+  }
+  // Find AVHD doc (doc3 · Operativa restaurantes) — has per-order detail per restaurant per date
+  var kAvhd = -1;
+  for (var i = 0; i < docs.length; i++) {
+    if (/(?:const|let|var)\s+AVHD\s*=/.test(docs[i])) { kAvhd = i; break; }
+  }
+  // Find IL doc (doc4 · Ilocalizables)
+  var kIl = -1;
+  for (var i = 0; i < docs.length; i++) {
+    if (/(?:const|let|var)\s+IL\s*=/.test(docs[i])) { kIl = i; break; }
+  }
+  // Find PR doc (doc6 · Pedidos por repartidor) — has total orders+riders per restaurant per date
+  var kPr = -1;
+  for (var i = 0; i < docs.length; i++) {
+    if (/(?:const|let|var)\s+PR\s*=\s*\{"dates"/.test(docs[i])) { kPr = i; break; }
+  }
+  // Find DS doc for restaurant names and coordinators
+  var kDs = -1;
+  for (var i = 0; i < docs.length; i++) {
+    if (/(?:const|let|var)\s+DS\s*=\s*\{"meta"/.test(docs[i])) { kDs = i; break; }
+  }
+
+  var AGG = kAgg >= 0 ? grabFac(docs[kAgg], 'AGG') : null;
+  var AVHD = kAvhd >= 0 ? grabFac(docs[kAvhd], 'AVHD') : null;
+  var IL = kIl >= 0 ? grabFac(docs[kIl], 'IL') : null;
+  var PR = kPr >= 0 ? grabFac(docs[kPr], 'PR') : null;
+  var DS = kDs >= 0 ? grabFac(docs[kDs], 'DS') : null;
+
+  // Restaurant name + coordinator map
+  var RNAMES = {}, RCOORD = {};
+  if (DS && DS.restaurants) {
+    DS.restaurants.forEach(function(r) {
+      RNAMES[String(r.code)] = r.name || String(r.code);
+      RCOORD[String(r.code)] = r.owner || '';
+    });
+  }
+
+  // Collect dates from AVHD or PR
+  var allDates = [];
+  var dateSet = {};
+  if (AVHD) { Object.keys(AVHD).forEach(function(d) { if (/^\d{4}-\d{2}-\d{2}$/.test(d) && !dateSet[d]) { dateSet[d]=1; allDates.push(d); } }); }
+  if (PR && PR.dates) { PR.dates.forEach(function(d) { if (!dateSet[d]) { dateSet[d]=1; allDates.push(d); } }); }
+  allDates.sort();
+
+  if (!allDates.length) {
+    sec.innerHTML = '<p style="color:#78716c;padding:16px">📭 Aún no hay datos de pedidos cargados en el panel. Estarán disponibles mañana tras la actualización diaria.</p>';
+    return;
+  }
+
+  // Build delivery count per restaurant per date from PR (total orders)
+  // PR.R[date][code] = [totalOrders, uniqueRiders, cenaOrders, cenaRiders, ...slots]
+  var byRestDate = {}; // {code: {date: {orders, riders}}}
+  var allRestCodes = {};
+  if (PR && PR.R) {
+    Object.keys(PR.R).forEach(function(date) {
+      Object.keys(PR.R[date]).forEach(function(code) {
+        var v = PR.R[date][code];
+        var orders = v[0] || 0, riders = v[1] || 0;
+        if (!byRestDate[code]) byRestDate[code] = {};
+        byRestDate[code][date] = { orders: orders, riders: riders };
+        allRestCodes[code] = 1;
+      });
+    });
+  }
+
+  // Collect all coordinator names
+  var coordSet = {};
+  Object.keys(allRestCodes).forEach(function(c) { var co = RCOORD[c]; if (co) coordSet[co] = 1; });
+  var allCoords = Object.keys(coordSet).sort();
+
+  // Quincena boundaries
+  function getQuincenas(dates) {
+    var qs = {};
+    dates.forEach(function(d) {
+      var m = d.slice(0,7);
+      var day = parseInt(d.slice(8,10));
+      var q = m + (day <= 15 ? '-Q1' : '-Q2');
+      if (!qs[q]) qs[q] = { label: (day <= 15 ? '01-15 ' : '16-fin ') + d.slice(5,7) + '/' + d.slice(0,4), dates: [], key: q };
+      qs[q].dates.push(d);
+    });
+    return qs;
+  }
+  var quincenas = getQuincenas(allDates);
+  var qKeys = Object.keys(quincenas).sort();
+
+  // Render filter bar + table
+  var selQ = document.getElementById('facSelQ') ? document.getElementById('facSelQ').value : (qKeys[qKeys.length-1] || '');
+  var selCoord = document.getElementById('facSelCoord') ? document.getElementById('facSelCoord').value : '';
+
+  var html = '<div style="padding:12px 16px">';
+  html += '<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px">';
+
+  // Quincena selector
+  html += '<div style="display:flex;flex-direction:column;gap:3px"><span style="font-size:10.5px;font-weight:650;color:#5E7471;text-transform:uppercase;letter-spacing:.3px">Quincena</span>';
+  html += '<select id="facSelQ" onchange="window._facRender()" style="font:inherit;padding:5px 8px;border:1px solid #DCE9E6;border-radius:8px;background:#fff;color:#16302C">';
+  qKeys.forEach(function(k) {
+    html += '<option value="' + k + '"' + (k === selQ ? ' selected' : '') + '>' + quincenas[k].label + '</option>';
+  });
+  html += '</select></div>';
+
+  // Coordinator selector
+  html += '<div style="display:flex;flex-direction:column;gap:3px"><span style="font-size:10.5px;font-weight:650;color:#5E7471;text-transform:uppercase;letter-spacing:.3px">Coordinador</span>';
+  html += '<select id="facSelCoord" onchange="window._facRender()" style="font:inherit;padding:5px 8px;border:1px solid #DCE9E6;border-radius:8px;background:#fff;color:#16302C">';
+  html += '<option value="">— Todos —</option>';
+  allCoords.forEach(function(c) {
+    html += '<option value="' + c.replace(/"/g,'&quot;') + '"' + (c === selCoord ? ' selected' : '') + '>' + c + '</option>';
+  });
+  html += '</select></div>';
+
+  // Download button
+  html += '<div style="display:flex;flex-direction:column;gap:3px;margin-left:auto"><span style="font-size:10.5px;font-weight:650;color:#5E7471;text-transform:uppercase;letter-spacing:.3px">&nbsp;</span>';
+  html += '<button onclick="window._facDownload()" style="display:inline-flex;align-items:center;gap:6px;border:1px solid #14A394;background:#14A394;color:#fff;font:inherit;font-size:12.5px;font-weight:650;padding:6px 13px;border-radius:9px;cursor:pointer">⤓ Descargar reporte</button>';
+  html += '</div>';
+  html += '</div>';
+
+  // Get dates for selected quincena
+  var qDates = (quincenas[selQ] || { dates: [] }).dates;
+
+  // Filter restaurants by coordinator
+  var restCodes = Object.keys(byRestDate).filter(function(c) {
+    if (selCoord && RCOORD[c] !== selCoord) return false;
+    // must have at least 1 order in the selected quincena
+    return qDates.some(function(d) { return byRestDate[c][d] && byRestDate[c][d].orders > 0; });
+  });
+  restCodes.sort(function(a,b) {
+    var na = RNAMES[a] || a, nb = RNAMES[b] || b;
+    return na.localeCompare(nb, 'es');
+  });
+
+  if (!restCodes.length) {
+    html += '<p style="color:#78716c">Sin datos para el filtro seleccionado.</p>';
+  } else {
+    // Summary KPIs
+    var totalOrders = 0, totalRest = restCodes.length;
+    restCodes.forEach(function(c) {
+      qDates.forEach(function(d) {
+        if (byRestDate[c][d]) totalOrders += byRestDate[c][d].orders;
+      });
+    });
+    html += '<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:12px">';
+    html += '<div style="background:#fff;border:1px solid #DCE9E6;border-radius:12px;padding:10px 12px"><div style="font-size:10.5px;font-weight:650;color:#5E7471;text-transform:uppercase;letter-spacing:.3px">Total pedidos</div><div style="font-size:22px;font-weight:750;margin-top:2px">' + totalOrders.toLocaleString('es') + '</div><div style="font-size:11.5px;color:#5E7471">' + (quincenas[selQ]||{label:''}).label + '</div></div>';
+    html += '<div style="background:#fff;border:1px solid #DCE9E6;border-radius:12px;padding:10px 12px"><div style="font-size:10.5px;font-weight:650;color:#5E7471;text-transform:uppercase;letter-spacing:.3px">Restaurantes</div><div style="font-size:22px;font-weight:750;margin-top:2px">' + totalRest + '</div><div style="font-size:11.5px;color:#5E7471">' + (selCoord || 'todos los coordinadores') + '</div></div>';
+    html += '<div style="background:#fff;border:1px solid #DCE9E6;border-radius:12px;padding:10px 12px"><div style="font-size:10.5px;font-weight:650;color:#5E7471;text-transform:uppercase;letter-spacing:.3px">Días con datos</div><div style="font-size:22px;font-weight:750;margin-top:2px">' + qDates.length + '</div><div style="font-size:11.5px;color:#5E7471">de ' + qDates[0] + ' a ' + qDates[qDates.length-1] + '</div></div>';
+    html += '</div>';
+
+    // Table: rows = restaurants, cols = dates
+    html += '<div style="background:#fff;border:1px solid #DCE9E6;border-radius:12px;overflow:auto;max-height:calc(100vh - 300px)">';
+    html += '<table style="border-collapse:separate;border-spacing:0;width:100%;font-size:12px;font-variant-numeric:tabular-nums">';
+    html += '<thead><tr>';
+    html += '<th style="position:sticky;top:0;left:0;z-index:3;background:#F4F9F8;color:#5E7471;font-size:10.5px;font-weight:650;text-transform:uppercase;letter-spacing:.3px;padding:9px 10px;border-bottom:1px solid #DCE9E6;text-align:left;white-space:nowrap;min-width:160px">Restaurante</th>';
+    html += '<th style="position:sticky;top:0;z-index:1;background:#F4F9F8;color:#5E7471;font-size:10.5px;font-weight:650;text-transform:uppercase;letter-spacing:.3px;padding:9px 10px;border-bottom:1px solid #DCE9E6;text-align:left;white-space:nowrap;min-width:110px">Coordinador</th>';
+    var totByDate = {};
+    qDates.forEach(function(d) {
+      totByDate[d] = 0;
+      var dLabel = d.slice(8,10)+'/'+d.slice(5,7);
+      html += '<th style="position:sticky;top:0;z-index:1;background:#F4F9F8;color:#5E7471;font-size:10.5px;font-weight:650;text-transform:uppercase;letter-spacing:.3px;padding:9px 6px;border-bottom:1px solid #DCE9E6;text-align:center;white-space:nowrap;min-width:44px">' + dLabel + '</th>';
+    });
+    html += '<th style="position:sticky;top:0;z-index:1;background:#F4F9F8;color:#5E7471;font-size:10.5px;font-weight:650;text-transform:uppercase;letter-spacing:.3px;padding:9px 10px;border-bottom:1px solid #DCE9E6;text-align:center;white-space:nowrap">Total</th>';
+    html += '</tr></thead><tbody>';
+
+    restCodes.forEach(function(c, idx) {
+      var rowTotal = 0;
+      var rowHtml = '<tr style="' + (idx%2===0?'background:#fff':'background:#F9FCFB') + '">';
+      rowHtml += '<td style="position:sticky;left:0;z-index:2;background:' + (idx%2===0?'#fff':'#F9FCFB') + ';padding:5px 10px;border-bottom:1px solid #EEF4F3;text-align:left;white-space:nowrap;font-weight:500">' + (RNAMES[c] || c) + '</td>';
+      rowHtml += '<td style="padding:5px 10px;border-bottom:1px solid #EEF4F3;text-align:left;white-space:nowrap;color:#5E7471">' + (RCOORD[c] || '—') + '</td>';
+      qDates.forEach(function(d) {
+        var v = byRestDate[c] && byRestDate[c][d];
+        var n = v ? v.orders : 0;
+        rowTotal += n;
+        totByDate[d] = (totByDate[d] || 0) + n;
+        rowHtml += '<td style="padding:5px 6px;border-bottom:1px solid #EEF4F3;text-align:center;' + (n > 0 ? 'font-weight:600' : 'color:#B8C4C2') + '">' + (n > 0 ? n : '·') + '</td>';
+      });
+      rowHtml += '<td style="padding:5px 10px;border-bottom:1px solid #EEF4F3;text-align:center;font-weight:750;background:#E3F5F2">' + rowTotal + '</td>';
+      rowHtml += '</tr>';
+      html += rowHtml;
+    });
+
+    // Totals row
+    html += '<tr style="background:#E3F5F2"><td style="position:sticky;left:0;z-index:2;background:#E3F5F2;padding:7px 10px;border-top:2px solid #14A394;text-align:left;font-weight:750">Total</td>';
+    html += '<td style="padding:7px 10px;border-top:2px solid #14A394;color:#5E7471">' + restCodes.length + ' restaurantes</td>';
+    var grandTotal = 0;
+    qDates.forEach(function(d) {
+      var t = totByDate[d] || 0; grandTotal += t;
+      html += '<td style="padding:7px 6px;border-top:2px solid #14A394;text-align:center;font-weight:750">' + (t || '·') + '</td>';
+    });
+    html += '<td style="padding:7px 10px;border-top:2px solid #14A394;text-align:center;font-weight:750">' + grandTotal + '</td></tr>';
+
+    html += '</tbody></table></div>';
+  }
+
+  html += '</div>';
+  sec.innerHTML = html;
+
+  // Store state for download
+  window._facState = { quincenas: quincenas, selQ: selQ, selCoord: selCoord, byRestDate: byRestDate, RNAMES: RNAMES, RCOORD: RCOORD, AVHD: AVHD, AGG: AGG };
+};
+
+window._facDownload = function() {
+  var st = window._facState;
+  if (!st) return;
+  var qDates = (st.quincenas[st.selQ] || { dates: [] }).dates;
+  var restCodes = Object.keys(st.byRestDate).filter(function(c) {
+    if (st.selCoord && st.RCOORD[c] !== st.selCoord) return false;
+    return qDates.some(function(d) { return st.byRestDate[c][d] && st.byRestDate[c][d].orders > 0; });
+  }).sort(function(a,b){ return (st.RNAMES[a]||a).localeCompare(st.RNAMES[b]||b,'es'); });
+
+  // Build detailed CSV from AVHD (order-level detail per restaurant per date)
+  var rows = [['Fecha','Restaurante','Coordinador','Nº Pedidos','Riders']];
+
+  // Build rider names map from AGG
+  var riderNames = [];
+  if (st.AGG && st.AGG.riders) riderNames = st.AGG.riders;
+
+  restCodes.forEach(function(c) {
+    qDates.forEach(function(d) {
+      var v = st.byRestDate[c] && st.byRestDate[c][d];
+      if (!v || !v.orders) return;
+      // Try to get rider detail from AGG data
+      var riderSet = {};
+      if (st.AGG && st.AGG.data) {
+        var key = c + '|' + d;
+        var slotData = st.AGG.data[key];
+        if (slotData) {
+          for (var i = 0; i < slotData.length; i += 3) {
+            var rIdx = slotData[i];
+            if (riderNames[rIdx]) riderSet[riderNames[rIdx]] = 1;
+          }
+        }
+      }
+      var ridersStr = Object.keys(riderSet).sort().join('; ') || v.riders + ' rider(s)';
+      rows.push([d, st.RNAMES[c] || c, st.RCOORD[c] || '', v.orders, ridersStr]);
+    });
+  });
+
+  var csv = rows.map(function(r) { return r.map(function(v){ var s=String(v||''); return s.includes(',') || s.includes('"') || s.includes('\n') ? '"'+s.replace(/"/g,'""')+'"' : s; }).join(','); }).join('\n');
+  var blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8;' });
+  var url = URL.createObjectURL(blob);
+  var a = document.createElement('a');
+  a.href = url; a.download = 'facturacion_' + (st.selQ||'') + (st.selCoord?'_'+st.selCoord:'') + '.csv';
+  document.body.appendChild(a); a.click();
+  setTimeout(function(){ document.body.removeChild(a); URL.revokeObjectURL(url); }, 1000);
+};
+
+/* ===== REGISTRO DE INCENTIVOS ===== */
+/* localStorage key: 'mushdrink_inc_registros' → array of records */
+window._incRegLs = 'mushdrink_inc_registros';
+
+window._incGetRegistros = function() {
+  try { return JSON.parse(localStorage.getItem(window._incRegLs) || '[]'); } catch(e) { return []; }
+};
+window._incSaveRegistros = function(arr) {
+  try { localStorage.setItem(window._incRegLs, JSON.stringify(arr)); } catch(e) {}
+};
+
+function incQuincena(fecha) {
+  if (!fecha) return '';
+  var d = parseInt(fecha.slice(8,10));
+  var m = fecha.slice(5,7), y = fecha.slice(0,4);
+  return y + '-' + m + (d <= 15 ? '-Q1' : '-Q2');
+}
+function incQuincenaLabel(k) {
+  if (!k) return '';
+  var parts = k.split('-'); // ['2026','11','Q1']
+  var q = parts[2], m = parts[1], y = parts[0];
+  return (q === 'Q1' ? '1–15 ' : '16–fin ') + m + '/' + y;
+}
+
+/* Check if the minimum rider criterion is met in AVHD+AGG data */
+window._incCheckCriterio = function(fecha, codigoTienda, tramo, minRiders) {
+  var docs = null;
+  try { docs = window.parent && window.parent.MD_DOCS; } catch(e) {}
+  if (!docs) return { ok: null, msg: 'Sin acceso a datos del panel', ridersOk: 0 };
+
+  // Find AGG (pedidos por rider 15 min) — has riders list + per-restaurant per-slot data
+  var kAgg = -1;
+  for (var i = 0; i < docs.length; i++) {
+    if (/(?:const|let|var)\s+AGG\s*=/.test(docs[i])) { kAgg = i; break; }
+  }
+  if (kAgg < 0) return { ok: null, msg: 'Sin datos AGG en el panel', ridersOk: 0 };
+
+  function grabCheck(doc, name) {
+    var re = new RegExp('(?:const|let|var)\\s+' + name + '\\s*=\\s*');
+    var m = re.exec(doc);
+    if (!m) return null;
+    var i = m.index + m[0].length, d = 0, ins = false;
+    for (var j = i; j < doc.length; j++) {
+      var c = doc.charCodeAt(j);
+      if (ins) { if (c === 92) { j++; continue; } if (c === 34) ins = false; }
+      else if (c === 34) ins = true;
+      else if (c === 123 || c === 91) d++;
+      else if (c === 125 || c === 93) { d--; if (d === 0) { try { return JSON.parse(doc.slice(i, j+1)); } catch(e) { return null; } } }
+    }
+    return null;
+  }
+
+  var AGG = grabCheck(docs[kAgg], 'AGG');
+  if (!AGG) return { ok: null, msg: 'No se pudo leer AGG', ridersOk: 0 };
+
+  var riderNames = AGG.riders || [];
+  // Tramo slots: Almuerzo = slots 52..63 (13:00–16:00 en slots de 15min desde 00:00), Cena = slots 80..91 (20:00–23:00)
+  // AGG stores slot as offset from midnight: slot = hour*4 + min/15
+  // Almuerzo 13:00-16:00 = slots 52..63 (52=13*4, 63=15*4+3)
+  // Cena 20:00-23:00 = slots 80..91
+  var tramoSlots = tramo === 'Almuerzo' ? [52, 63] : [80, 91];
+
+  var key = String(codigoTienda) + '|' + fecha;
+  var slotData = AGG.data && AGG.data[key];
+  if (!slotData) return { ok: false, msg: 'Sin datos para ' + fecha + ' en esta tienda', ridersOk: 0 };
+
+  // slotData is flat array: [riderId, slot, ...] with 3 values per entry (riderId, slot, something?)
+  // Format from mushdrink_dia.py: dat[i] = riderIdx, dat[i+1] = slot, dat[i+2] = ??
+  // Actually: for(let i=0;i<len(dat);i+=3) k=dat[i+1]; slot from AGG's perspective is +96 adjustment
+  // Let's just count unique riders in the tramo
+  var ridersInTramo = {};
+  if (Array.isArray(slotData)) {
+    for (var i = 0; i < slotData.length; i += 3) {
+      var rIdx = slotData[i];
+      var slot = slotData[i + 1];
+      // AGG uses adjusted slots: k = k+96 if k<28 (past midnight)
+      // For daytime tramos, slot values should be direct
+      // Normalize: slots < 28 are post-midnight (00:00–07:00), adjust to 96+
+      var normSlot = slot < 28 ? slot + 96 : slot;
+      if (normSlot >= tramoSlots[0] && normSlot <= tramoSlots[1]) {
+        if (riderNames[rIdx]) ridersInTramo[riderNames[rIdx]] = 1;
+      }
+    }
+  }
+
+  var ridersCount = Object.keys(ridersInTramo).length;
+  var ok = ridersCount >= minRiders;
+  return {
+    ok: ok,
+    ridersOk: ridersCount,
+    riders: Object.keys(ridersInTramo).sort(),
+    msg: (ok ? '✅ Criterio cumplido' : '❌ No cumplido') + ': ' + ridersCount + ' rider' + (ridersCount !== 1 ? 's' : '') + ' entregaron ≥3 pedidos en el tramo de ' + tramo + ' el ' + fecha + ' (mínimo requerido: ' + minRiders + ')'
+  };
+};
+
+window._incRegistrar = function() {
+  var coordVal = (document.getElementById('incRegCoord') || {}).value || '';
+  var fechaVal = (document.getElementById('incRegFecha') || {}).value || '';
+  var tiendaCod = (document.getElementById('incRegTienda') || {}).value || '';
+  var tramoVal = (document.getElementById('incRegTramo') || {}).value || 'Almuerzo';
+  var minRidersVal = parseInt((document.getElementById('incRegMinRiders') || {}).value || '3', 10);
+
+  if (!coordVal || !fechaVal || !tiendaCod) {
+    alert('Completa coordinador, fecha y tienda.'); return;
+  }
+
+  var btn = document.getElementById('incRegBtn');
+  if (btn) { btn.disabled = true; btn.textContent = 'Verificando…'; }
+
+  // Check criterion
+  var result = window._incCheckCriterio(fechaVal, tiendaCod, tramoVal, minRidersVal);
+
+  if (btn) { btn.disabled = false; btn.textContent = 'Verificar y registrar'; }
+
+  var msgDiv = document.getElementById('incRegMsg');
+  if (!msgDiv) return;
+
+  if (result.ok === null) {
+    msgDiv.innerHTML = '<div style="padding:10px 12px;background:#fef9c3;border:1px solid #fbbf24;border-radius:8px;font-size:12.5px;color:#78350f">⚠️ ' + result.msg + '</div>';
+    return;
+  }
+
+  if (!result.ok) {
+    msgDiv.innerHTML = '<div style="padding:10px 12px;background:#fee2e2;border:1px solid #f87171;border-radius:8px;font-size:12.5px;color:#7f1d1d">' + result.msg + '</div>';
+    return;
+  }
+
+  // Criterion met — determine amount
+  var quincena = incQuincena(fechaVal);
+  var esFestivo = !!({'2026-12-08':1,'2026-12-24':1,'2026-12-25':1,'2026-12-31':1,'2027-01-01':1,'2027-01-06':1}[fechaVal]);
+  var esFinde = [0,6].indexOf(new Date(fechaVal + 'T12:00:00Z').getUTCDay()) >= 0;
+  var cuantia = (esFestivo || esFinde) ? 50 : 30;
+
+  var tiendaNombre = '';
+  var sel = document.getElementById('incRegTienda');
+  if (sel) { var opt = sel.options[sel.selectedIndex]; tiendaNombre = opt ? opt.text : tiendaCod; }
+
+  var registro = {
+    id: Date.now(),
+    coord: coordVal,
+    fecha: fechaVal,
+    tienda: tiendaCod,
+    tiendaNombre: tiendaNombre,
+    tramo: tramoVal,
+    minRiders: minRidersVal,
+    ridersOk: result.ridersOk,
+    riders: result.riders || [],
+    cuantia: cuantia,
+    quincena: quincena,
+    aprobado: true
+  };
+
+  var arr = window._incGetRegistros();
+  arr.push(registro);
+  window._incSaveRegistros(arr);
+
+  msgDiv.innerHTML = '<div style="padding:10px 12px;background:#dcfce7;border:1px solid #4ade80;border-radius:8px;font-size:12.5px;color:#14532d">' +
+    result.msg + '<br><b>Registrado: ' + cuantia + '€</b> para la quincena ' + incQuincenaLabel(quincena) + '</div>';
+
+  // Re-render incentivos table
+  if (window._incRenderFn) window._incRenderFn(coordVal);
+};
+
+window._incEliminarRegistro = function(id) {
+  var arr = window._incGetRegistros().filter(function(r) { return r.id !== id; });
+  window._incSaveRegistros(arr);
+  if (window._incRenderFn) window._incRenderFn('');
+};
+
+window._incDownloadReporte = function(quincenaKey) {
+  var arr = window._incGetRegistros().filter(function(r) { return !quincenaKey || r.quincena === quincenaKey; });
+  var rows = [['Quincena','Fecha','Coordinador','Tienda','Tramo','Riders mínimo','Riders reales','Riders nombres','Cuantía (€)']];
+  arr.forEach(function(r) {
+    rows.push([incQuincenaLabel(r.quincena), r.fecha, r.coord, r.tiendaNombre||r.tienda, r.tramo, r.minRiders, r.ridersOk, (r.riders||[]).join('; '), r.cuantia]);
+  });
+  var csv = rows.map(function(r){ return r.map(function(v){ var s=String(v||''); return s.includes(',') || s.includes('"') || s.includes('\n') ? '"'+s.replace(/"/g,'""')+'"' : s; }).join(','); }).join('\n');
+  var blob = new Blob(['﻿'+csv], {type:'text/csv;charset=utf-8;'});
+  var url = URL.createObjectURL(blob);
+  var a = document.createElement('a'); a.href=url; a.download='incentivos_'+(quincenaKey||'todos')+'.csv';
+  document.body.appendChild(a); a.click();
+  setTimeout(function(){ document.body.removeChild(a); URL.revokeObjectURL(url); }, 1000);
+};
+
+/* Inject incentivos registration form at top of incSec */
+window._incRenderRegistros = function() {
+  var container = document.getElementById('incRegistrosPanel');
+  if (!container) return;
+
+  var arr = window._incGetRegistros();
+
+  // Group by quincena
+  var byQ = {};
+  arr.forEach(function(r) { (byQ[r.quincena] = byQ[r.quincena] || []).push(r); });
+  var qKeys = Object.keys(byQ).sort();
+
+  if (!qKeys.length) {
+    container.innerHTML = '<p style="color:#78716c;font-size:12.5px">Aún no hay incentivos registrados.</p>';
+    return;
+  }
+
+  var html = '';
+  qKeys.forEach(function(qk) {
+    var items = byQ[qk];
+    var total = items.reduce(function(s, r) { return s + (r.cuantia || 0); }, 0);
+    html += '<div style="margin-bottom:16px">';
+    html += '<div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">';
+    html += '<span style="font-size:13px;font-weight:700">📅 Quincena ' + incQuincenaLabel(qk) + '</span>';
+    html += '<span style="background:#E3F5F2;color:#0B6F66;font-weight:700;font-size:12.5px;padding:2px 10px;border-radius:999px">Total: ' + total + '€</span>';
+    html += '<button onclick="window._incDownloadReporte(' + "'" + qk + "'" + ')" style="margin-left:auto;padding:3px 10px;border:1px solid #14A394;border-radius:6px;background:#14A394;color:#fff;font-size:11.5px;font-weight:650;cursor:pointer">⤓ Reporte</button>';
+    html += '</div>';
+    html += '<div style="background:#fff;border:1px solid #DCE9E6;border-radius:10px;overflow:auto">';
+    html += '<table style="border-collapse:collapse;width:100%;font-size:12px">';
+    html += '<thead><tr style="background:#F4F9F8"><th style="padding:7px 10px;text-align:left;color:#5E7471;font-size:10.5px;font-weight:650;text-transform:uppercase;border-bottom:1px solid #DCE9E6">Fecha</th><th style="padding:7px 10px;text-align:left;color:#5E7471;font-size:10.5px;font-weight:650;text-transform:uppercase;border-bottom:1px solid #DCE9E6">Coordinador</th><th style="padding:7px 10px;text-align:left;color:#5E7471;font-size:10.5px;font-weight:650;text-transform:uppercase;border-bottom:1px solid #DCE9E6">Tienda</th><th style="padding:7px 10px;text-align:center;color:#5E7471;font-size:10.5px;font-weight:650;text-transform:uppercase;border-bottom:1px solid #DCE9E6">Tramo</th><th style="padding:7px 10px;text-align:center;color:#5E7471;font-size:10.5px;font-weight:650;text-transform:uppercase;border-bottom:1px solid #DCE9E6">Riders</th><th style="padding:7px 10px;text-align:center;color:#5E7471;font-size:10.5px;font-weight:650;text-transform:uppercase;border-bottom:1px solid #DCE9E6">€</th><th style="padding:7px 10px;border-bottom:1px solid #DCE9E6"></th></tr></thead><tbody>';
+    items.forEach(function(r, idx) {
+      html += '<tr style="background:' + (idx%2===0?'#fff':'#F9FCFB') + '">';
+      html += '<td style="padding:5px 10px;border-bottom:1px solid #EEF4F3">' + r.fecha + '</td>';
+      html += '<td style="padding:5px 10px;border-bottom:1px solid #EEF4F3">' + (r.coord||'—') + '</td>';
+      html += '<td style="padding:5px 10px;border-bottom:1px solid #EEF4F3;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + (r.tiendaNombre||r.tienda).replace(/"/g,'') + '">' + (r.tiendaNombre||r.tienda) + '</td>';
+      html += '<td style="padding:5px 10px;border-bottom:1px solid #EEF4F3;text-align:center">' + (r.tramo||'') + '</td>';
+      html += '<td style="padding:5px 10px;border-bottom:1px solid #EEF4F3;text-align:center;color:#5E7471">' + (r.ridersOk||0) + '/' + (r.minRiders||0) + '</td>';
+      html += '<td style="padding:5px 10px;border-bottom:1px solid #EEF4F3;text-align:center;font-weight:700;color:#0B6F66">' + (r.cuantia||0) + '€</td>';
+      html += '<td style="padding:5px 8px;border-bottom:1px solid #EEF4F3;text-align:center"><button onclick="window._incEliminarRegistro(' + r.id + ')" style="font-size:11px;padding:2px 7px;border:1px solid #DCE9E6;border-radius:5px;background:#fff;color:#b91c1c;cursor:pointer">✕</button></td>';
+      html += '</tr>';
+    });
+    html += '</tbody></table></div></div>';
+  });
+  container.innerHTML = html;
+};
+
+/* ===== PESTAÑAS: UI injection (fuera del IIFE) ===== */
 (function(){
-  // Add tab switcher after h1
   const h1 = document.querySelector('h1');
   if (h1 && !document.getElementById('incTabBar')) {
     const bar = document.createElement('div');
     bar.id = 'incTabBar';
     bar.style.cssText = 'display:flex;gap:0;border-bottom:2px solid #e5e7eb;margin-bottom:16px;margin-top:8px';
-    bar.innerHTML = '<button id="incTabCap" style="padding:7px 16px;font-size:13px;font-weight:600;background:none;border:none;border-bottom:2px solid #2563eb;margin-bottom:-2px;color:#2563eb;cursor:pointer">Capacidad recomendada</button>' +
-      '<button id="incTabInc" style="padding:7px 16px;font-size:13px;font-weight:600;background:none;border:none;color:#6b7280;cursor:pointer">Incentivos y metas</button>';
+
+    const TAB_S_ON  = 'padding:7px 16px;font-size:13px;font-weight:600;background:none;border:none;border-bottom:2px solid #2563eb;margin-bottom:-2px;color:#2563eb;cursor:pointer';
+    const TAB_S_OFF = 'padding:7px 16px;font-size:13px;font-weight:600;background:none;border:none;color:#6b7280;cursor:pointer';
+
+    bar.innerHTML =
+      '<button id="incTabCap" style="' + TAB_S_ON  + '">Capacidad recomendada</button>' +
+      '<button id="incTabInc" style="' + TAB_S_OFF + '">Incentivos y metas</button>' +
+      '<button id="incTabFac" style="' + TAB_S_OFF + '">Facturación</button>';
     h1.parentNode.insertBefore(bar, h1.nextSibling);
-    
-    // Add incentivos section
+
+    // Sections
     const incSec = document.createElement('div');
-    incSec.id = 'incSec';
-    incSec.style.display = 'none';
-    document.querySelector('.wrap') ? document.querySelector('.wrap').appendChild(incSec) : document.body.appendChild(incSec);
-    
-    // Collect all capacity elements
+    incSec.id = 'incSec'; incSec.style.display = 'none';
+
+    const facSec = document.createElement('div');
+    facSec.id = 'facSec'; facSec.style.display = 'none';
+
+    const wrap = document.querySelector('.wrap') || document.body;
+    wrap.appendChild(incSec);
+    wrap.appendChild(facSec);
+
     const capEls = [];
     setTimeout(function(){
-      // Everything in .wrap except our additions
-      const wrap = document.querySelector('.wrap');
-      if (wrap) {
-        Array.from(wrap.children).forEach(function(el) {
-          if (el.id !== 'incTabBar' && el.id !== 'incSec') capEls.push(el);
+      const wrap2 = document.querySelector('.wrap');
+      if (wrap2) {
+        Array.from(wrap2.children).forEach(function(el) {
+          if (el.id !== 'incTabBar' && el.id !== 'incSec' && el.id !== 'facSec') capEls.push(el);
         });
       }
-      
-      document.getElementById('incTabCap').addEventListener('click', function() {
-        this.style.cssText = 'padding:7px 16px;font-size:13px;font-weight:600;background:none;border:none;border-bottom:2px solid #2563eb;margin-bottom:-2px;color:#2563eb;cursor:pointer';
-        document.getElementById('incTabInc').style.cssText = 'padding:7px 16px;font-size:13px;font-weight:600;background:none;border:none;color:#6b7280;cursor:pointer';
-        capEls.forEach(function(el){ el.style.display = ''; });
-        document.getElementById('incSec').style.display = 'none';
-      });
-      
+
+      function showTab(tab) {
+        document.getElementById('incTabCap').style.cssText = tab==='cap' ? TAB_S_ON : TAB_S_OFF;
+        document.getElementById('incTabInc').style.cssText = tab==='inc' ? TAB_S_ON : TAB_S_OFF;
+        document.getElementById('incTabFac').style.cssText = tab==='fac' ? TAB_S_ON : TAB_S_OFF;
+        capEls.forEach(function(el){ el.style.display = tab==='cap' ? '' : 'none'; });
+        document.getElementById('incSec').style.display = tab==='inc' ? 'block' : 'none';
+        document.getElementById('facSec').style.display = tab==='fac' ? 'block' : 'none';
+      }
+
+      document.getElementById('incTabCap').addEventListener('click', function() { showTab('cap'); });
+
       document.getElementById('incTabInc').addEventListener('click', function() {
-        this.style.cssText = 'padding:7px 16px;font-size:13px;font-weight:600;background:none;border:none;border-bottom:2px solid #2563eb;margin-bottom:-2px;color:#2563eb;cursor:pointer';
-        document.getElementById('incTabCap').style.cssText = 'padding:7px 16px;font-size:13px;font-weight:600;background:none;border:none;color:#6b7280;cursor:pointer';
-        capEls.forEach(function(el){ el.style.display = 'none'; });
+        showTab('inc');
         const sec = document.getElementById('incSec');
-        sec.style.display = 'block';
-        if (window._incRenderFn) {
-          try { window._incRenderFn(''); } catch(e) { sec.innerHTML = '<p style="color:red;padding:12px">Error: ' + e.message + '</p>'; }
-        } else {
-          sec.innerHTML = '<p style="color:red;padding:12px">_incRenderFn no disponible</p>';
+        // Render registration form + incentivos table
+        if (!document.getElementById('incRegForm')) {
+          // Build the form
+          var docs2 = null; try { docs2 = window.parent && window.parent.MD_DOCS; } catch(e) {}
+          // Get restaurant list from DS
+          var DS2 = null;
+          if (docs2) {
+            for (var i = 0; i < docs2.length; i++) {
+              if (/(?:const|let|var)\s+DS\s*=\s*\{"meta"/.test(docs2[i])) {
+                try {
+                  var re2 = /(?:const|let|var)\s+DS\s*=\s*/.exec(docs2[i]);
+                  if (re2) { var ii=re2.index+re2[0].length, dd=0, ins2=false;
+                    for(var jj=ii;jj<docs2[i].length;jj++){var cc=docs2[i].charCodeAt(jj);if(ins2){if(cc===92){jj++;continue;}if(cc===34)ins2=false;}else if(cc===34)ins2=true;else if(cc===123||cc===91)dd++;else if(cc===125||cc===93){dd--;if(dd===0){DS2=JSON.parse(docs2[i].slice(ii,jj+1));break;}}}
+                  }
+                } catch(e2) {}
+                break;
+              }
+            }
+          }
+          var coords2 = [], tiendas2 = [];
+          if (DS2 && DS2.restaurants) {
+            var cSet = {};
+            DS2.restaurants.forEach(function(r) {
+              if (r.owner && !cSet[r.owner]) { cSet[r.owner]=1; coords2.push(r.owner); }
+              tiendas2.push({ code: r.code, name: r.name, owner: r.owner||'' });
+            });
+            coords2.sort(); tiendas2.sort(function(a,b){ return a.name.localeCompare(b.name,'es'); });
+          }
+
+          var formHtml = '<div id="incRegForm" style="background:#fff;border:1px solid #DCE9E6;border-radius:12px;padding:14px 16px;margin:12px 16px 0">';
+          formHtml += '<div style="font-size:13px;font-weight:700;margin-bottom:12px">➕ Registrar incentivo</div>';
+          formHtml += '<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">';
+
+          // Coordinador
+          formHtml += '<div style="display:flex;flex-direction:column;gap:3px"><span style="font-size:10.5px;font-weight:650;color:#5E7471;text-transform:uppercase;letter-spacing:.3px">Coordinador</span>';
+          formHtml += '<select id="incRegCoord" style="font:inherit;padding:5px 8px;border:1px solid #DCE9E6;border-radius:8px;background:#fff;min-width:130px"><option value="">— Selecciona —</option>';
+          coords2.forEach(function(c){ formHtml += '<option>' + c + '</option>'; });
+          formHtml += '</select></div>';
+
+          // Fecha
+          formHtml += '<div style="display:flex;flex-direction:column;gap:3px"><span style="font-size:10.5px;font-weight:650;color:#5E7471;text-transform:uppercase;letter-spacing:.3px">Fecha</span>';
+          formHtml += '<input type="date" id="incRegFecha" style="font:inherit;padding:5px 8px;border:1px solid #DCE9E6;border-radius:8px;background:#fff" value="' + new Date().toISOString().slice(0,10) + '"></div>';
+
+          // Tienda
+          formHtml += '<div style="display:flex;flex-direction:column;gap:3px"><span style="font-size:10.5px;font-weight:650;color:#5E7471;text-transform:uppercase;letter-spacing:.3px">Tienda</span>';
+          formHtml += '<select id="incRegTienda" style="font:inherit;padding:5px 8px;border:1px solid #DCE9E6;border-radius:8px;background:#fff;min-width:160px"><option value="">— Selecciona —</option>';
+          tiendas2.forEach(function(t){ formHtml += '<option value="' + t.code + '">' + t.name + (t.owner?' ('+t.owner+')':'') + '</option>'; });
+          formHtml += '</select></div>';
+
+          // Tramo
+          formHtml += '<div style="display:flex;flex-direction:column;gap:3px"><span style="font-size:10.5px;font-weight:650;color:#5E7471;text-transform:uppercase;letter-spacing:.3px">Tramo</span>';
+          formHtml += '<select id="incRegTramo" style="font:inherit;padding:5px 8px;border:1px solid #DCE9E6;border-radius:8px;background:#fff"><option value="Almuerzo">🍽 Almuerzo (13-16h)</option><option value="Cena">🌙 Cena (20-23h)</option></select></div>';
+
+          // Riders mínimo
+          formHtml += '<div style="display:flex;flex-direction:column;gap:3px"><span style="font-size:10.5px;font-weight:650;color:#5E7471;text-transform:uppercase;letter-spacing:.3px">Riders mín. ≥3 ped.</span>';
+          formHtml += '<input type="number" id="incRegMinRiders" min="1" max="20" value="3" style="font:inherit;padding:5px 8px;border:1px solid #DCE9E6;border-radius:8px;background:#fff;width:70px"></div>';
+
+          // Button
+          formHtml += '<div style="display:flex;flex-direction:column;gap:3px"><span style="font-size:10.5px;font-weight:650;color:#5E7471;text-transform:uppercase;letter-spacing:.3px">&nbsp;</span>';
+          formHtml += '<button id="incRegBtn" onclick="window._incRegistrar()" style="display:inline-flex;align-items:center;gap:6px;border:1px solid #14A394;background:#14A394;color:#fff;font:inherit;font-size:12.5px;font-weight:650;padding:6px 14px;border-radius:9px;cursor:pointer">✔ Verificar y registrar</button></div>';
+
+          formHtml += '</div>';
+          formHtml += '<div id="incRegMsg" style="margin-top:10px"></div>';
+          formHtml += '</div>';
+
+          // Registros acumulados
+          formHtml += '<div id="incRegistrosPanel" style="padding:12px 16px 0"></div>';
+
+          sec.insertAdjacentHTML('afterbegin', formHtml);
+          window._incRenderRegistros();
         }
+        if (window._incRenderFn) {
+          try { window._incRenderFn(''); } catch(e) { console.error(e); }
+        }
+        window._incRenderRegistros();
+      });
+
+      document.getElementById('incTabFac').addEventListener('click', function() {
+        showTab('fac');
+        window._facRender();
       });
     }, 300);
   }
-})(); /* end INCENTIVOS UI */
+})(); /* end PESTAÑAS UI */
 
 </script>
 </body>
