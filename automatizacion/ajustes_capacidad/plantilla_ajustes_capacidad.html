@@ -169,13 +169,27 @@ const p45M1=(c,g)=>{const n=[0,0],l=[0,0];const M=PA&&PA.M&&PA.M[g]&&PA.M[g][c];
   else{const L=(AVH&&AVH[g]&&AVH[g][c])||[];for(const o of L){const hh=+String(o[1]).slice(11,13);const k=hh>=13&&hh<16?0:hh>=20&&hh<23?1:-1;if(k<0)continue;
     const v=o[5];const late=typeof v==='number'?v>2700:v===true;n[k]++;if(late)l[k]++;}}
   return {n,q:[n[0]?l[0]/n[0]:null,n[1]?l[1]/n[1]:null]};};
-// mismo día de la semana y misma semana del mes anterior (1.er martes → 1.er martes); el dashboard manda si ya tiene su referencia
+// festivos de cada restaurante (pestaña Festivos: nacionales, autonómicos y locales)
+const kFE=docs.findIndex(d=>/<title>Festivos/.test(d));
+const FE=kFE>=0?grab(docs[kFE],'F'):null;
+const HOL={};
+const festivos=c=>{if(HOL[c])return HOL[c];const r=FE&&FE.rest&&FE.rest[c];const s={};
+  if(FE&&FE.hol)FE.hol.forEach(h=>{if(h[3]==='ES'||(r&&(h[3]===r.c||h[3]===r.m)))s[h[0]]=h[2];});return HOL[c]=s;};
+// tipo de día para M-1: un festivo cuenta como domingo (0) y la víspera de un festivo como sábado (6)
+const tipoDia=(f,c)=>{const H=festivos(c);if(H[f])return 0;if(H[addD(f,1)])return 6;return pd(f).getUTCDay();};
+const TIPON=['domingo','lunes','martes','miércoles','jueves','viernes','sábado'];
+const tipoTxt=(f,c)=>{const H=festivos(c);if(H[f])return 'festivo ('+H[f]+') → como domingo';if(H[addD(f,1)])return 'víspera de festivo ('+H[addD(f,1)]+') → como sábado';return '';};
+// mismo día de la semana y misma semana del mes anterior (1.er martes → 1.er martes): punto de partida
 const nthPrev=f=>{const d=pd(f),wd=d.getUTCDay(),nth=Math.ceil(d.getUTCDate()/7);let y=d.getUTCFullYear(),m=d.getUTCMonth()-1;if(m<0){m=11;y--;}
   const p1=new Date(Date.UTC(y,m,1,12));const off=(wd-p1.getUTCDay()+7)%7;let day=1+off+7*(nth-1);const dim=new Date(Date.UTC(y,m+1,0)).getUTCDate();while(day>dim)day-=7;
   return iso(new Date(Date.UTC(y,m,day,12)));};
-const m1Ref=(f,c)=>{let g=(PA&&PA.REF&&PA.REF[f]&&PA.REF[f].f)||nthPrev(f),sust=false;
-  if(!(AGG&&AGG.data[c+'|'+g])){const L=AGF[c]||[],wd=pd(f).getUTCDay();g=null;sust=true;for(let i=L.length-1;i>=0;i--){if(pd(L[i]).getUTCDay()===wd&&L[i]<f){g=L[i];break;}}}
-  return g?{g,sust}:null;};
+// día similar M-1: el día del mes anterior con el mismo tipo de día más cercano a ese punto de partida;
+// si ese día no tiene datos, el último día con el mismo tipo que sí tenga datos (sustituto)
+const m1Ref=(f,c)=>{const T=tipoDia(f,c),a=nthPrev(f),ini=a.slice(0,8)+'01';let best=null,bd=1e9;
+  for(let g=ini;g.slice(0,7)===a.slice(0,7);g=addD(g,1)){if(tipoDia(g,c)!==T)continue;const dd=Math.abs((pd(g)-pd(a))/864e5);if(dd<bd){bd=dd;best=g;}}
+  if(best&&AGG&&AGG.data[c+'|'+best])return {g:best,sust:false};
+  const L=AGF[c]||[];for(let i=L.length-1;i>=0;i--){if(L[i]<f&&tipoDia(L[i],c)===T)return {g:L[i],sust:true};}
+  return null;};
 // fecha proyectada de referencia: la propia fecha o, si no está proyectada, el último día proyectado con el mismo día de la semana
 const refDash=(f,c)=>{ if(NEC[f]&&NEC[f][c]) return f; const d=pd(f).getUTCDay(); for(let i=NECF.length-1;i>=0;i--){const g=NECF[i]; if(pd(g).getUTCDay()===d&&NEC[g][c]) return g;} return null; };
 
@@ -193,7 +207,8 @@ FECHAS.forEach(f=>{const d25=sim(f), cargado=D25.has(d25);
       const m=m1Ref(f,c); const T2=m&&tramosM1(c,m.g);
       if(T2){ const Q=p45M1(c,m.g);
         x.src='m1'; x.dRef=m.g; x.sust=m.sust; x.flota='MushDrink'; x.pAl=Q.n[0]; x.rAl=T2[0]; x.qAl=Q.q[0]; x.pCe=Q.n[1]; x.rCe=T2[1]; x.qCe=Q.q[1];
-        x.obs=motivo+' · base M-1: '+dow(m.g).toLowerCase()+' '+fdm(m.g)+(m.sust?' (sustituto: último mismo día de la semana con datos)':'');
+        const tf=tipoTxt(f,c), tg=tipoTxt(m.g,c);
+        x.obs=motivo+' · base M-1: '+dow(m.g).toLowerCase()+' '+fdm(m.g)+(tg?' ['+tg+']':'')+(m.sust?' (sustituto: último día del mismo tipo con datos)':'')+(tf?' · '+dow(f)+' '+fdm(f)+': '+tf:'');
       } else { const g=refDash(f,c);
         if(g){ const n=NEC[g][c]; x.src=g===f?'dash':'dashref'; x.ref=g; x.capAl=n.al.n; x.capCe=n.ce.n;
           x.obs=motivo+' · sin datos M-1: riders necesarios del dashboard'+(g===f?'':' (referencia: '+dow(g).toLowerCase()+' '+fdm(g)+')'); }
@@ -261,7 +276,7 @@ $('fSem').onchange=e=>{S.sem=e.target.value;pinta();};
 $('fCoord').onchange=e=>{S.coord=e.target.value;pinta();};
 $('fMarca').onchange=e=>{S.marca=e.target.value;pinta();};
 $('fQ').oninput=e=>{S.q=e.target.value.trim().toLowerCase();pinta();};
-$('note').innerHTML=`<b>Capacidad base</b> = riders de MushDrink del tramo en el día similar de 2025 (si el restaurante no tenía MushDrink en 2025, su flota fija de entonces, nunca Uber Direct) o, si no hay histórico 2025, en el día similar de M-1; más +0 (&lt;12 % &gt;45 min), +1 (12–30 %) o +2 (&gt;30 %) según el % de pedidos &gt;45 min de ese tramo en esa misma base. <b>Capacidad recomendada</b> = el menor valor entre los riders proyectados por el dashboard en la media hora pico del tramo y la capacidad base; sin proyección para la fecha, la capacidad base. <b>Día similar 2025</b> = mismo día de la semana 52 semanas antes (festivos con el mismo festivo). <b>Día similar M-1</b> = el de «Proyección vs mes anterior» o el mismo día de la semana de la misma semana del mes anterior. Al regenerar la proyección del dashboard, esta pestaña y su Excel se actualizan solos.`;
+$('note').innerHTML=`<b>Capacidad base</b> = riders de MushDrink del tramo en el día similar de 2025 (si el restaurante no tenía MushDrink en 2025, su flota fija de entonces, nunca Uber Direct) o, si no hay histórico 2025, en el día similar de M-1; más +0 (&lt;12 % &gt;45 min), +1 (12–30 %) o +2 (&gt;30 %) según el % de pedidos &gt;45 min de ese tramo en esa misma base. <b>Capacidad recomendada</b> = el menor valor entre los riders proyectados por el dashboard en la media hora pico del tramo y la capacidad base; sin proyección para la fecha, la capacidad base. <b>Día similar 2025</b> = mismo día de la semana 52 semanas antes (festivos con el mismo festivo). <b>Día similar M-1</b> = mismo tipo de día en la misma semana del mes anterior; los festivos del restaurante cuentan como domingo y su víspera como sábado. Al regenerar la proyección del dashboard, esta pestaña y su Excel se actualizan solos.`;
 
 /* ---------- Excel (.xlsx) sin librerías ---------- */
 const CRC=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0;}return t;})();
@@ -307,7 +322,7 @@ function descargaExcel(){
   const HD=hoja(C,L);
   const critTxt=[['Capacidad recomendada','Capacidad base = riders base del tramo + ajuste según el % de pedidos >45 min del mismo tramo en la base (<12 % → +0 · 12–30 % → +1 · >30 % → +2). Capacidad recomendada = el MENOR valor entre los riders proyectados por el dashboard en la media hora pico del tramo (la de más pedidos proyectados) y la capacidad base. Si el dashboard no tiene proyección para la fecha, la capacidad base.'],
     ['Base 2025','Día similar de 2025: mismo día de la semana 52 semanas antes. Festivos (08/12, 24/12, 25/12, 31/12, 01/01, 06/01) con el mismo festivo del año anterior; si el día equivalente cae en festivo de 2025, el mismo día de la semana anterior (puente del 07/12 con el 08/12/2025). Riders: distintos de MushDrink que entregaron en el tramo; si el restaurante no tenía MushDrink en 2025, los de su flota fija (KAIXO, Catcher, DENEB, WEGO o propios). Nunca Uber Direct, Glovo/Uber Eats marketplace ni cancelados.'],
-    ['Base M-1','Restaurantes sin histórico 2025 o fechas sin datos 2025 cargados: día similar de M-1 (el que usa «Proyección vs mes anterior»; si no lo tiene, mismo día de la semana y misma semana del mes anterior). Si ese día aún no tiene datos, el último mismo día de la semana con datos (sustituto). Riders: riders de MushDrink que entregaron en el tramo ese día. % >45 min sobre los pedidos de ese tramo.'],
+    ['Base M-1','Restaurantes sin histórico 2025 o fechas sin datos 2025 cargados: día similar de M-1 = el día del mes anterior con el mismo tipo de día más cercano al mismo día de la semana de la misma semana (1.er martes → 1.er martes). Festivos del restaurante (nacionales, autonómicos y locales) cuentan como domingo y su víspera como sábado, tanto en la fecha 2026 como en M-1. Si ese día aún no tiene datos, el último día del mismo tipo con datos (sustituto). Riders: riders de MushDrink que entregaron en el tramo ese día. % >45 min sobre los pedidos de ese tramo.'],
     ['% >45 min','Pedidos del tramo con tiempo total de pedido >45 min, sin programados (2025: solo los entregados por los riders contados).'],
     ['Colores (hojas Almuerzo y Cena)','Verde = proyección de la media hora pico (menor que base + ajuste) · naranja claro = base +1 · naranja fuerte = base +2 · azul en cursiva = riders necesarios del dashboard (sin base 2025 ni M-1). La hoja Detalle indica la base (2025 o M-1) de cada celda.'],
     ['Filtro aplicado',[S.sem||'Todas las semanas',S.coord||'Todos los coordinadores',S.marca||'',S.q?('búsqueda «'+S.q+'»'):''].filter(Boolean).join(' · ')],
