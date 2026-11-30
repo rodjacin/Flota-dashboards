@@ -34,7 +34,7 @@
   .pv .st2{position:sticky;left:var(--w1,110px);z-index:2;background:#fff;box-shadow:1px 0 0 var(--line)} .pv th.st2{z-index:3;background:#F4F9F8}
   .pv td.v{font-weight:650}
   .pv td.r1{background:#FFE8CC;color:#8A4B00} .pv td.r2{background:#F8C9A0;color:#7A2E00;font-weight:800}
-  .pv td.ds{color:#3F4AA8;font-style:italic} .pv td.nd{color:#B8C4C2}
+  .pv td.ds{color:#3F4AA8;font-style:italic} .pv td.pj{background:#DDF3E6;color:#1F6B45;font-weight:800} .pv td.nd{color:#B8C4C2}
   .pv tr.tot td{background:var(--aqua-l);font-weight:750;border-top:2px solid var(--aqua)} .pv tr.tot td.st,.pv tr.tot td.st2{background:var(--aqua-l)}
   .lg{display:flex;gap:14px;flex-wrap:wrap;align-items:center;font-size:11.5px;color:var(--mut);margin:0 2px 8px}
   .lg i{display:inline-block;width:22px;height:13px;border-radius:4px;vertical-align:-2px;margin-right:5px;border:1px solid var(--line)}
@@ -73,7 +73,7 @@
   </div>
   <div class="msg" id="msg"></div>
   <div class="kpis" id="kpis"></div>
-  <div class="lg"><span><i style="background:#fff"></i>riders 2025 (&lt;12 % &gt;45 min)</span><span><i style="background:#FFE8CC"></i>+1 rider (12–30 %)</span><span><i style="background:#F8C9A0"></i>+2 riders (&gt;30 %)</span><span><i style="background:#fff;border-color:#3F4AA8"></i><em style="color:#3F4AA8">cursiva</em> = riders del dashboard (sin datos 2025)</span><span>Pasa el ratón por una cifra para ver el detalle.</span></div>
+  <div class="lg"><span><i style="background:#fff"></i>riders 2025 (&lt;12 % &gt;45 min)</span><span><i style="background:#FFE8CC"></i>+1 rider (12–30 %)</span><span><i style="background:#F8C9A0"></i>+2 riders (&gt;30 %)</span><span><i style="background:#DDF3E6"></i>proyección de la media hora pico (mayor que 2025)</span><span><i style="background:#fff;border-color:#3F4AA8"></i><em style="color:#3F4AA8">cursiva</em> = riders del dashboard (sin datos 2025)</span><span>Pasa el ratón por una cifra para ver el detalle.</span></div>
   <h2>Almuerzo · 13:00–16:00 <span class="pill">Capacidad recomendada</span></h2>
   <div class="card"><div id="tbAl"><div class="empty">Cargando datos del panel…</div></div></div>
   <h2>Cena · 20:00–23:00 <span class="pill">Capacidad recomendada</span></h2>
@@ -136,17 +136,18 @@ if(PA){
   const G=new Map();
   Object.keys(PA.P).sort().forEach(f=>{const r=PA.REF[f]||{};Object.entries(PA.P[f]).forEach(([c,L])=>{const MM=r.f&&PA.M[r.f]&&PA.M[r.f][c]||{};
     L.forEach(([s,p,t,ra])=>{const tiene=Object.keys(MM).length>0;const m=MM[s]||(tiene?[0,0,0,null,null]:null);if(!p&&!t&&!(MM[s]))return;
-      const k=f+'|'+c;let g=G.get(k);if(!g){g={f,c,tot:0};for(const u in T)g[u]={pd:0,rt:0,np:0,l:0};
+      const k=f+'|'+c;let g=G.get(k);if(!g){g={f,c,tot:0};for(const u in T)g[u]={pd:0,rt:0,np:0,l:0,pk:null};
         if(r.f){const tr=(PA.TR&&PA.TR[r.f]&&PA.TR[r.f][c])||[0,0];g.al.tr=tr[0];g.ce.tr=tr[1];g.ps=(PA.PS&&PA.PS[r.f]&&PA.PS[r.f][c])||null;}
         if(PA.Y&&PA.Y[f]){const yr=PA.Y[f].R[c];g.yd=yr?yr[2]:null;g.al.y=yr?yr[0]:null;g.ce.y=yr?yr[1]:null;}
         if(r.f&&PA.R3&&PA.R3[r.f])g.r3=PA.R3[r.f][c]||0; G.set(k,g);}
       g.tot+=p||0;
-      for(const u in T){if(s<T[u][0]||s>=T[u][1])continue;const a=g[u];a.pd+=p||0;a.rt=Math.max(a.rt,t||0);if(m&&m[1]){a.np+=m[1];a.l+=Math.round((m[1]?m[2]/m[1]:0)*m[1]);}}
+      for(const u in T){if(s<T[u][0]||s>=T[u][1])continue;const a=g[u];a.pd+=p||0;a.rt=Math.max(a.rt,t||0);
+        if(p>0&&(!a.pk||p>a.pk.pd||(p===a.pk.pd&&(t||0)>a.pk.rt)))a.pk={pd:p,rt:t||0,s};if(m&&m[1]){a.np+=m[1];a.l+=Math.round((m[1]?m[2]/m[1]:0)*m[1]);}}
     });});});
   const p45=a=>a.np?a.l/a.np:null, bp=x=>x.yd!=null?x.yd:x.tot, nec=a=>a.tr!=null?a.tr:a.rt;
   const mas1=(x,t)=>{const q=p45(x[t]);if(!(x.ps&&x.ps[1]<=20&&q!=null&&q>0.12))return 0;if(!x.r3)return 1;const S=Math.ceil(bp(x)/17)-x.r3;if(S<=1)return 1;
     const w=u=>x[u].y!=null?x[u].y:x[u].pd,W=w('al')+w('ce');return W>0?Math.max(1,Math.ceil(S*w(t)/W)):Math.max(1,Math.ceil(S/2));};
-  G.forEach(x=>{(NEC[x.f]||(NEC[x.f]={}))[x.c]={al:{n:nec(x.al)+mas1(x,'al'),pd:x.al.pd},ce:{n:nec(x.ce)+mas1(x,'ce'),pd:x.ce.pd}};});
+  G.forEach(x=>{(NEC[x.f]||(NEC[x.f]={}))[x.c]={al:{n:nec(x.al)+mas1(x,'al'),pd:x.al.pd,pk:x.al.pk},ce:{n:nec(x.ce)+mas1(x,'ce'),pd:x.ce.pd,pk:x.ce.pk}};});
 }
 const NECF=Object.keys(NEC).sort();
 /* riders actuales del dashboard (pedidos entregados por rider en franjas de 15 min) para restaurantes que no están en la proyección */
@@ -169,7 +170,10 @@ FECHAS.forEach(f=>{const d25=sim(f), cargado=D25.has(d25);
     const nd=NEC[f]&&NEC[f][c]; x.ppAl=nd?nd.al.pd:null; x.ppCe=nd?nd.ce.pd:null; x.ndAl=nd?nd.al.n:null; x.ndCe=nd?nd.ce.n:null;
     if(C25.has(c)&&cargado){ const v=(CAP25.D[d25]||{})[c]||[0,0,null,0,0,null];
       x.src='2025'; x.pAl=v[0]; x.rAl=v[1]; x.qAl=v[2]; x.pCe=v[3]; x.rCe=v[4]; x.qCe=v[5];
-      x.aAl=ajuste(v[2]); x.aCe=ajuste(v[5]); x.capAl=v[1]+x.aAl; x.capCe=v[4]+x.aCe;
+      x.aAl=ajuste(v[2]); x.aCe=ajuste(v[5]); x.c25Al=v[1]+x.aAl; x.c25Ce=v[4]+x.aCe;
+      // riders proyectados en la media hora pico del tramo (dashboard): si son menos que lo de 2025, se queda 2025
+      for(const [u,K] of [['al','Al'],['ce','Ce']]){const pk=nd&&nd[u].pk; x['pk'+K]=pk?pk.rt:null; x['pkS'+K]=pk?pk.s:null;
+        const c25=x['c25'+K]; if(pk&&pk.rt>c25){x['cap'+K]=pk.rt;x['cr'+K]='proy';} else {x['cap'+K]=c25;x['cr'+K]=pk?'2025>proy':'2025';}}
       x.obs=FEST[f]?'Festivo: comparado con el mismo festivo del año anterior':'';
     } else {
       const g=refDash(f,c); const motivo=C25.has(c)?'Sin datos 2025 cargados para el '+fdm(d25):'Nuevo lanzamiento (sin datos 2025)';
@@ -191,11 +195,15 @@ $('fSem').value=S.sem;
 const coords=[...new Set(FILAS.map(x=>x.o))].sort((a,b)=>a.localeCompare(b,'es'));
 $('fCoord').innerHTML='<option value="">Todos</option>'+coords.map(o=>`<option>${esc(o)}</option>`).join('');
 $('gen').textContent='Datos 2025: '+fdm(CAP25.dates[0])+' a '+fdm(CAP25.dates[CAP25.dates.length-1])+(PA&&PA.generado?' · proyección del dashboard generada el '+PA.generado:'')+'.';
+const slh=n=>String(Math.floor(n/2)%24).padStart(2,'0')+':'+(n%2?'30':'00');
+const pico=(x,K)=>x['pk'+K]==null?null:x['pk'+K]+' riders · '+slh(x['pkS'+K])+'–'+slh(x['pkS'+K]+1);
 const pct=q=>q==null?'—':(q*100).toFixed(1).replace('.',',')+' %';
 const detalle=(x,t)=>{const A=t==='al';const cap=A?x.capAl:x.capCe;
-  if(x.src==='2025') return `${x.n} · ${dow(x.f)} ${fdm(x.f)} · ${A?'almuerzo':'cena'}\nDía similar: ${dow(x.d25)} ${fdm(x.d25)}\nRiders 2025: ${A?x.rAl:x.rCe} · pedidos 2025: ${A?x.pAl:x.pCe} · % >45 min: ${pct(A?x.qAl:x.qCe)}\nAjuste: +${A?x.aAl:x.aCe} → capacidad recomendada ${cap}`+(x.obs?'\n'+x.obs:'');
+  if(x.src==='2025'){const K=A?'Al':'Ce',pk=pico(x,K);
+    return `${x.n} · ${dow(x.f)} ${fdm(x.f)} · ${A?'almuerzo':'cena'}\nDía similar: ${dow(x.d25)} ${fdm(x.d25)}\nRiders 2025: ${A?x.rAl:x.rCe} · pedidos 2025: ${A?x.pAl:x.pCe} · % >45 min: ${pct(A?x.qAl:x.qCe)}\nCapacidad 2025 (riders + ajuste +${A?x.aAl:x.aCe}): ${x['c25'+K]}`+
+      (pk?`\nProyección media hora pico: ${pk}`+(x['cr'+K]==='proy'?' → se usa la proyección':' → menor o igual que 2025, se queda 2025'):'\nSin proyección del dashboard para esta fecha: se usa 2025')+`\nCapacidad recomendada: ${cap}`+(x.obs?'\n'+x.obs:'');}
   return `${x.n} · ${dow(x.f)} ${fdm(x.f)} · ${A?'almuerzo':'cena'}\n${x.obs}`+(cap!=null?'\nCapacidad recomendada: '+cap:''); };
-const clase=(x,t)=>{const cap=t==='al'?x.capAl:x.capCe; if(cap==null) return 'nd'; if(x.src!=='2025') return 'v ds'; const a=t==='al'?x.aAl:x.aCe; return 'v'+(a===2?' r2':a===1?' r1':'');};
+const clase=(x,t)=>{const cap=t==='al'?x.capAl:x.capCe; if(cap==null) return 'nd'; if(x.src!=='2025') return 'v ds'; if((t==='al'?x.crAl:x.crCe)==='proy') return 'v pj'; const a=t==='al'?x.aAl:x.aCe; return 'v'+(a===2?' r2':a===1?' r1':'');};
 let ULT=[];
 function filtra(){return FILAS.filter(x=>(!S.sem||x.w===S.sem)&&(!S.coord||x.o===S.coord)&&(!S.marca||x.b===S.marca)&&(!S.q||(x.c+' '+x.n).toLowerCase().includes(S.q)));}
 function pivote(L){const fechas=[...new Set(L.map(x=>x.f))].sort();const M=new Map();
@@ -229,7 +237,7 @@ $('fSem').onchange=e=>{S.sem=e.target.value;pinta();};
 $('fCoord').onchange=e=>{S.coord=e.target.value;pinta();};
 $('fMarca').onchange=e=>{S.marca=e.target.value;pinta();};
 $('fQ').oninput=e=>{S.q=e.target.value.trim().toLowerCase();pinta();};
-$('note').innerHTML=`<b>Regla</b> (por tramo, con el % de pedidos &gt;45 min del mismo tramo en el día similar de 2025): &lt;12 % → mismos riders que en 2025 · 12–30 % → +1 · &gt;30 % → +2. <b>Día similar</b> = mismo día de la semana 52 semanas antes; los festivos (08/12, 24/12, 25/12, 31/12, 01/01 y 06/01) se comparan con el mismo festivo; si el día equivalente cae en un festivo de 2025, se usa el mismo día de la semana anterior (el puente del 07/12 se compara con el 08/12/2025). <b>Riders 2025</b> = riders distintos que entregaron pedidos del restaurante en el tramo (todas las flotas; sin Glovo/Uber Eats marketplace ni cancelados). <b>% &gt;45 min</b> sobre esos pedidos, sin programados. <b>Nuevos lanzamientos</b> o fechas sin datos 2025 cargados: riders necesarios de «Proyección vs mes anterior» de esa fecha o, si la fecha aún no está proyectada, del último día proyectado con el mismo día de la semana; si el restaurante no está en la proyección, riders que entregaron en ese tramo el último mismo día de la semana con datos en el panel. Al regenerar la proyección del dashboard, esta pestaña y su Excel se actualizan solos.`;
+$('note').innerHTML=`<b>Regla</b> (por tramo, con el % de pedidos &gt;45 min del mismo tramo en el día similar de 2025): &lt;12 % → mismos riders que en 2025 · 12–30 % → +1 · &gt;30 % → +2. Si el dashboard tiene proyección para la fecha, se toman los riders proyectados de la media hora pico del tramo; si son menos o igual que lo de 2025, se queda 2025. <b>Día similar</b> = mismo día de la semana 52 semanas antes; los festivos (08/12, 24/12, 25/12, 31/12, 01/01 y 06/01) se comparan con el mismo festivo; si el día equivalente cae en un festivo de 2025, se usa el mismo día de la semana anterior (el puente del 07/12 se compara con el 08/12/2025). <b>Riders 2025</b> = riders distintos que entregaron pedidos del restaurante en el tramo (todas las flotas; sin Glovo/Uber Eats marketplace ni cancelados). <b>% &gt;45 min</b> sobre esos pedidos, sin programados. <b>Nuevos lanzamientos</b> o fechas sin datos 2025 cargados: riders necesarios de «Proyección vs mes anterior» de esa fecha o, si la fecha aún no está proyectada, del último día proyectado con el mismo día de la semana; si el restaurante no está en la proyección, riders que entregaron en ese tramo el último mismo día de la semana con datos en el panel. Al regenerar la proyección del dashboard, esta pestaña y su Excel se actualizan solos.`;
 
 /* ---------- Excel (.xlsx) sin librerías ---------- */
 const CRC=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0;}return t;})();
@@ -256,30 +264,33 @@ function descargaExcel(){
   const P=pivote(L);
   const fte=x=>x.src==='2025'?'2025 · día similar':x.src==='dash'?'Riders necesarios dashboard':x.src==='dashref'?'Riders necesarios dashboard (ref. '+fdm(x.ref)+')':x.src==='act'?'Riders actuales dashboard ('+fdm(x.ref)+')':'Sin datos';
   const s25=(x,k)=>x.src==='2025'?x[k]:null;
-  const est=(x,t)=>{if(!x)return 10;const cap=t==='al'?x.capAl:x.capCe;if(cap==null)return 10;if(x.src!=='2025')return 9;const a=t==='al'?x.aAl:x.aCe;return a===2?8:a===1?7:10;};
+  const est=(x,t)=>{if(!x)return 10;const cap=t==='al'?x.capAl:x.capCe;if(cap==null)return 10;if(x.src!=='2025')return 9;if((t==='al'?x.crAl:x.crCe)==='proy')return 11;const a=t==='al'?x.aAl:x.aCe;return a===2?8:a===1?7:10;};
+  const crit=(x,K)=>x.src!=='2025'?fte(x):x['cr'+K]==='proy'?'Proyección media hora pico (mayor que 2025)':x['cr'+K]==='2025>proy'?'2025 (proyección pico menor o igual)':'2025 (sin proyección para la fecha)';
   const piv=t=>[['Coordinador',r=>r.o,0,16],['Zona',r=>r.z,0,20],['Marca',r=>r.b,0,7],['Código',r=>r.c===''?null:+r.c,0,9],['Restaurante',r=>r.n,0,34]]
     .concat(P.fechas.map(f=>[dow(f).slice(0,3)+' '+f.slice(8,10)+'/'+f.slice(5,7),r=>{const x=r.d[f];return x?(t==='al'?x.capAl:x.capCe):null;},r=>est(r.d[f],t),9]));
   const totRow=t=>{const o={o:'Total',z:'',b:'',c:'',n:P.rest.length+' restaurantes',d:{}};P.fechas.forEach(f=>{o.d[f]={src:'2025',aAl:0,aCe:0,capAl:P.rest.reduce((s,r)=>s+((r.d[f]||{}).capAl||0),0),capCe:P.rest.reduce((s,r)=>s+((r.d[f]||{}).capCe||0),0)};});return o;};
   const HA=hoja(piv('al'),P.rest.concat([totRow('al')])), HC=hoja(piv('ce'),P.rest.concat([totRow('ce')]));
   const C=[['Coordinador',x=>x.o,0,16],['Zona',x=>x.z,0,20],['Marca',x=>x.b,0,7],['Código',x=>+x.c,0,9],['Restaurante',x=>x.n,0,36],['Semana',x=>x.w,0,8],['Día',x=>dow(x.f),0,11],['Fecha',x=>fdm(x.f),0,11],
     ['Día similar 2025',x=>x.src==='2025'?dow(x.d25)+' '+fdm(x.d25):'',0,20],
-    ['Pedidos 2025 almuerzo (13:00–16:00)',x=>s25(x,'pAl'),0,13],['% tiempo de pedido >45 min almuerzo 2025',x=>s25(x,'qAl'),2,14],['Riders 2025 almuerzo (entregaron pedidos 13:00–16:00)',x=>s25(x,'rAl'),0,15],['Ajuste almuerzo (+0 / +1 / +2)',x=>s25(x,'aAl'),0,11],
-    ['Capacidad recomendada 2026 Almuerzo',x=>x.capAl,4,15,1],
-    ['Pedidos 2025 cena (20:00–23:00)',x=>s25(x,'pCe'),0,13],['% tiempo de pedido >45 min cena 2025',x=>s25(x,'qCe'),2,14],['Riders 2025 cena (entregaron pedidos 20:00–23:00)',x=>s25(x,'rCe'),0,15],['Ajuste cena (+0 / +1 / +2)',x=>s25(x,'aCe'),0,11],
-    ['Capacidad recomendada 2026 Cena',x=>x.capCe,4,15,1],
+    ['Pedidos 2025 almuerzo (13:00–16:00)',x=>s25(x,'pAl'),0,13],['% tiempo de pedido >45 min almuerzo 2025',x=>s25(x,'qAl'),2,14],['Riders 2025 almuerzo (entregaron pedidos 13:00–16:00)',x=>s25(x,'rAl'),0,15],['Ajuste almuerzo (+0 / +1 / +2)',x=>s25(x,'aAl'),0,11],['Capacidad 2025 almuerzo (riders 2025 + ajuste)',x=>s25(x,'c25Al'),0,14],
+    ['Riders proyectados media hora pico almuerzo (dashboard)',x=>x.pkAl,0,15],['Media hora pico almuerzo',x=>x.pkSAl==null?'':slh(x.pkSAl)+'–'+slh(x.pkSAl+1),0,12],
+    ['Capacidad recomendada 2026 Almuerzo',x=>x.capAl,4,15,1],['Criterio almuerzo',x=>crit(x,'Al'),0,34],
+    ['Pedidos 2025 cena (20:00–23:00)',x=>s25(x,'pCe'),0,13],['% tiempo de pedido >45 min cena 2025',x=>s25(x,'qCe'),2,14],['Riders 2025 cena (entregaron pedidos 20:00–23:00)',x=>s25(x,'rCe'),0,15],['Ajuste cena (+0 / +1 / +2)',x=>s25(x,'aCe'),0,11],['Capacidad 2025 cena (riders 2025 + ajuste)',x=>s25(x,'c25Ce'),0,14],
+    ['Riders proyectados media hora pico cena (dashboard)',x=>x.pkCe,0,15],['Media hora pico cena',x=>x.pkSCe==null?'':slh(x.pkSCe)+'–'+slh(x.pkSCe+1),0,12],
+    ['Capacidad recomendada 2026 Cena',x=>x.capCe,4,15,1],['Criterio cena',x=>crit(x,'Ce'),0,34],
     ['Pedidos proyectados almuerzo (dashboard)',x=>x.ppAl,0,14],['Riders necesarios almuerzo (dashboard)',x=>x.ndAl,0,14],['Pedidos proyectados cena (dashboard)',x=>x.ppCe,0,14],['Riders necesarios cena (dashboard)',x=>x.ndCe,0,14],
     ['Fuente de la capacidad',fte,0,30],['Observación',x=>x.obs||'',0,50]];
   const HD=hoja(C,L);
-  const crit=[['Capacidad recomendada','Riders 2025 del tramo + ajuste según el % de pedidos >45 min del mismo tramo en 2025: <12 % → +0 · 12–30 % → +1 · >30 % → +2.'],
-    ['Colores (hojas Almuerzo y Cena)','Naranja claro = +1 rider · naranja fuerte = +2 riders · azul en cursiva = riders del dashboard (nuevos lanzamientos o fechas sin datos 2025).'],
+  const critTxt=[['Capacidad recomendada','Capacidad 2025 = riders 2025 del tramo + ajuste según el % de pedidos >45 min del mismo tramo en 2025 (<12 % → +0 · 12–30 % → +1 · >30 % → +2). Si el dashboard tiene proyección para la fecha, se usan los riders proyectados de la media hora pico del tramo (la de más pedidos proyectados); si son menos o igual que la capacidad 2025, se queda la capacidad 2025.'],
+    ['Colores (hojas Almuerzo y Cena)','Verde = riders proyectados de la media hora pico (mayores que 2025) · naranja claro = 2025 con +1 rider · naranja fuerte = 2025 con +2 riders · azul en cursiva = riders del dashboard (nuevos lanzamientos o fechas sin datos 2025).'],
     ['Día similar 2025','Mismo día de la semana 52 semanas antes. Festivos (08/12, 24/12, 25/12, 31/12, 01/01, 06/01) con el mismo festivo del año anterior. Si el día equivalente cae en festivo de 2025, el mismo día de la semana anterior (puente del 07/12 con el 08/12/2025).'],
     ['Riders 2025','Riders distintos que entregaron pedidos del restaurante en el tramo (todas las flotas; sin Glovo/Uber Eats marketplace ni cancelados).'],
     ['% >45 min','Pedidos del tramo entregados por esos riders con tiempo total >45 min, sin programados.'],
     ['Nuevos lanzamientos / sin datos 2025','Riders necesarios de «Proyección vs mes anterior» de la fecha, o del último día proyectado con el mismo día de la semana. Si el restaurante no está en la proyección: riders que entregaron en el tramo el último mismo día de la semana con datos en el panel.'],
     ['Filtro aplicado',[S.sem||'Todas las semanas',S.coord||'Todos los coordinadores',S.marca||'',S.q?('búsqueda «'+S.q+'»'):''].filter(Boolean).join(' · ')],
     ['Generado',new Date().toLocaleString('es-ES')+(PA&&PA.generado?' · proyección '+PA.generado:'')]];
-  const HK=hoja([['Criterio',x=>x[0],5,34],['Detalle',x=>x[1],6,110]],crit);
-  const styles='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="0.0%"/></numFmts><fonts count="4"><font><sz val="10"/><name val="Arial"/></font><font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Arial"/></font><font><b/><sz val="10"/><name val="Arial"/></font><font><i/><sz val="10"/><color rgb="FF3F4AA8"/><name val="Arial"/></font></fonts><fills count="7"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF00857A"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFF08A3C"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFDEBDD"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFE8CC"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFF8C9A0"/></patternFill></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="11"><xf fontId="0"/><xf fontId="1" fillId="2" applyFont="1" applyFill="1"><alignment wrapText="1" vertical="center" horizontal="center"/></xf><xf numFmtId="164" fontId="0" applyNumberFormat="1"/><xf fontId="1" fillId="3" applyFont="1" applyFill="1"><alignment wrapText="1" vertical="center"/></xf><xf fontId="2" fillId="4" applyFont="1" applyFill="1"><alignment horizontal="center"/></xf><xf fontId="2" applyFont="1"><alignment vertical="top"/></xf><xf fontId="0"><alignment wrapText="1" vertical="top"/></xf><xf fontId="0" fillId="5" applyFill="1"><alignment horizontal="center"/></xf><xf fontId="2" fillId="6" applyFont="1" applyFill="1"><alignment horizontal="center"/></xf><xf fontId="3" applyFont="1"><alignment horizontal="center"/></xf><xf fontId="0"><alignment horizontal="center"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
+  const HK=hoja([['Criterio',x=>x[0],5,34],['Detalle',x=>x[1],6,110]],critTxt);
+  const styles='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="0.0%"/></numFmts><fonts count="4"><font><sz val="10"/><name val="Arial"/></font><font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Arial"/></font><font><b/><sz val="10"/><name val="Arial"/></font><font><i/><sz val="10"/><color rgb="FF3F4AA8"/><name val="Arial"/></font></fonts><fills count="8"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF00857A"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFF08A3C"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFDEBDD"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFE8CC"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFF8C9A0"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFDDF3E6"/></patternFill></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="12"><xf fontId="0"/><xf fontId="1" fillId="2" applyFont="1" applyFill="1"><alignment wrapText="1" vertical="center" horizontal="center"/></xf><xf numFmtId="164" fontId="0" applyNumberFormat="1"/><xf fontId="1" fillId="3" applyFont="1" applyFill="1"><alignment wrapText="1" vertical="center"/></xf><xf fontId="2" fillId="4" applyFont="1" applyFill="1"><alignment horizontal="center"/></xf><xf fontId="2" applyFont="1"><alignment vertical="top"/></xf><xf fontId="0"><alignment wrapText="1" vertical="top"/></xf><xf fontId="0" fillId="5" applyFill="1"><alignment horizontal="center"/></xf><xf fontId="2" fillId="6" applyFont="1" applyFill="1"><alignment horizontal="center"/></xf><xf fontId="3" applyFont="1"><alignment horizontal="center"/></xf><xf fontId="0"><alignment horizontal="center"/></xf><xf fontId="2" fillId="7" applyFont="1" applyFill="1"><alignment horizontal="center"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
   const S4=[['Almuerzo',HA],['Cena',HC],['Detalle',HD],['Criterios',HK]];
   const ct='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'+S4.map((s,i)=>`<Override PartName="/xl/worksheets/sheet${i+1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')+'<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>';
   const wbx='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>'+S4.map((s,i)=>`<sheet name="${s[0]}" sheetId="${i+1}" r:id="rId${i+1}"/>`).join('')+'</sheets><definedNames>'+S4.slice(0,3).map((s,i)=>`<definedName name="_xlnm._FilterDatabase" localSheetId="${i}" hidden="1">'${s[0]}'!$A$1:$${s[1].last.replace(/(\d+)$/,'$$$1')}</definedName>`).join('')+'</definedNames></workbook>';
