@@ -443,7 +443,317 @@ function descargaBottom10(){
 }
 $('bB10').onclick=descargaBottom10;
 pinta();
+
+function incAddDays(dateStr, n) {
+  const d = new Date(dateStr + 'T00:00:00Z');
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+function incFmt(dateStr) {
+  const [y, m, d] = dateStr.split('-');
+  return d + '/' + m + '/' + y;
+}
+function incDOW(dateStr) {
+  return ['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'][new Date(dateStr + 'T00:00:00Z').getUTCDay()];
+}
+function incEsc(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+function getRef2025(incFecha) {
+  // For 2026 dates, use same weekday from 2025 (-364 days = -52 weeks)
+  // If festivo mapping exists, use that instead
+  if (FEST[incFecha]) return FEST[incFecha];
+  return incAddDays(incFecha, -364);
+}
+function esVispera(dateStr) {
+  const nextDay = incAddDays(dateStr, 1);
+  return Object.keys(FEST).includes(nextDay);
+}
+
+const INC_FECHAS = [
+  { fecha:'2026-12-04', semana:'Puente dic', eur:30 },
+  { fecha:'2026-12-06', semana:'Puente dic', eur:50 },
+  { fecha:'2026-12-08', semana:'Puente dic', eur:50 },
+  { fecha:'2026-12-11', semana:'WK50', eur:30 },
+  { fecha:'2026-12-13', semana:'WK50', eur:30 },
+  { fecha:'2026-12-18', semana:'WK51', eur:30 },
+  { fecha:'2026-12-20', semana:'WK51', eur:30 },
+  { fecha:'2026-12-25', semana:'WK52', eur:50 },
+  { fecha:'2026-12-27', semana:'WK52', eur:30 },
+  { fecha:'2027-01-01', semana:'WK01', eur:50 },
+  { fecha:'2027-01-03', semana:'WK01', eur:30 },
+  { fecha:'2027-01-06', semana:'WK02', eur:50 }
+];
+
+function renderIncentivos(coordFilter) {
+  const sec = document.getElementById('incSec');
+  if (!sec) return;
+
+  // Get all coordinator names
+  const coords = Array.from(new Set(Object.values(RM).map(r => r.o).filter(Boolean))).sort();
+
+  let html = '<div style="padding:12px 16px">';
+  
+  // Coordinator filter
+  html += '<div style="margin-bottom:14px;display:flex;align-items:center;gap:10px">';
+  html += '<label style="font-weight:600;font-size:13px">Coordinador:</label>';
+  html += '<select id="incCoordSel" style="padding:4px 8px;border:1px solid #ccc;border-radius:4px;font-size:13px">';
+  html += '<option value="">— Todos —</option>';
+  coords.forEach(c => {
+    const sel = c === coordFilter ? ' selected' : '';
+    html += '<option value="' + incEsc(c) + '"' + sel + '>' + incEsc(c) + '</option>';
+  });
+  html += '</select>';
+  // Botón copiar para WhatsApp
+  html += '<button id="bWaCopy" onclick="(function(){' +
+    'var incSec=document.getElementById(\'incSec\');' +
+    'var coordSel=document.getElementById(\'incCoordSel\');' +
+    'var coordFilter=coordSel?coordSel.value:\'\';' +
+    'var mainDiv=incSec.children[0];' +
+    'var dayDivs=Array.from(mainDiv.children).slice(1);' +
+    'var lines=[\'*📊 Incentivos y Metas · Ajustes de Capacidad*\'];' +
+    'if(coordFilter)lines.push(\'_Coordinador: \'+coordFilter+\'_\');' +
+    'lines.push(\'\');' +
+    'dayDivs.forEach(function(container){' +
+      'var h3=container.querySelector(\'h3\');' +
+      'var dateSpan=container.querySelector(\'span\');' +
+      'var table=container.querySelector(\'table\');' +
+      'if(!h3||!table)return;' +
+      'var dayTitle=h3.textContent.trim();' +
+      'var refText=dateSpan?dateSpan.textContent.trim():\'\';' +
+      'var rows=Array.from(table.querySelectorAll(\'tbody tr\'));' +
+      'if(!rows.length)return;' +
+      'var filteredRows=coordFilter?' +
+        'rows.filter(function(r){return Array.from(r.querySelectorAll(\'td\')).some(function(c){return c.textContent.trim()===coordFilter;});})' +
+        ':rows;' +
+      'if(!filteredRows.length)return;' +
+      'lines.push(\'*📅 \'+dayTitle+\'*\');' +
+      'if(refText)lines.push(\'_(\''+ refText +\')_\');' +
+      'filteredRows.forEach(function(row){' +
+        'var cells=Array.from(row.querySelectorAll(\'td\')).map(function(c){return c.textContent.trim();});' +
+        'var rest=cells[1],coord=cells[2],almPed=cells[4],alm45=cells[5],cenaPed=cells[6],cena45=cells[7],ridersRec=cells[8],ridersRef=cells[9],dif=cells[10];' +
+        'var line=\'  • *\'+rest+\'*\';' +
+        'if(coord)line+=\'  (\'+coord+\')\';' +
+        'if(almPed&&almPed!==\'—\'&&almPed!==\'0\'){line+=\'\\n    🍽 Alm: \'+almPed+\'ped\';if(alm45&&alm45!==\'—\')line+=\'  \'+alm45+\' >45m\';}' +
+        'if(cenaPed&&cenaPed!==\'—\'&&cenaPed!==\'0\'){line+=\'\\n    🌙 Cena: \'+cenaPed+\'ped\';if(cena45&&cena45!==\'—\')line+=\'  \'+cena45+\' >45m\';}' +
+        'if(ridersRec&&ridersRec!==\'—\'){line+=\'\\n    🏍 Rec: \'+ridersRec+\'  Ref: \'+(ridersRef||\' —\');if(dif&&dif!==\'—\'&&dif!==\'+0\')line+=\'  Dif: *\'+dif+\'*\';}' +
+        'lines.push(line);' +
+      '});' +
+      'lines.push(\'\');' +
+    '});' +
+    'var text=lines.join(\'\\n\');' +
+    'var copy=function(){var b=document.getElementById(\'bWaCopy\');b.textContent=\'✅ ¡Copiado!\';b.style.background=\'#128C7E\';setTimeout(function(){b.textContent=\'📋 Copiar para WhatsApp\';b.style.background=\'#25D366\';},2500);};' +
+    'navigator.clipboard.writeText(text).then(copy).catch(function(){var ta=document.createElement(\'textarea\');ta.value=text;ta.style.cssText=\'position:fixed;opacity:0;top:0;left:0;\';document.body.appendChild(ta);ta.select();try{document.execCommand(\'copy\');}catch(e){}document.body.removeChild(ta);copy();});' +
+  '})()\" style=\"padding:4px 10px;border:1px solid #25D366;border-radius:4px;background:#25D366;color:#fff;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap;margin-left:10px;\">📋 Copiar para WhatsApp</button>';
+  html += '</div>';
+
+  // For each incentive date, build top-10 table
+  INC_FECHAS.forEach(function(item) {
+    const { fecha, semana, eur } = item;
+    const ref = getRef2025(fecha);
+    const vispera = esVispera(fecha);
+    const refData = CAP25.D[ref] || {};
+    
+    const rests = Object.entries(RM).filter(function([id, r]) {
+      if (coordFilter && r.o !== coordFilter) return false;
+      return true;
+    });
+    
+    const withPeso = rests.map(function([id, r]) {
+      const d = refData[id];
+      if (!d) return null;
+      const almOrd = d[0] || 0, almRid = d[1] || 0, almPct = d[2] || 0;
+      const cenOrd = d[3] || 0, cenRid = d[4] || 0, cenPct = d[5] || 0;
+      if (almPct <= 0.45 && cenPct <= 0.45) return null;
+      const pesoAlm = almOrd * almPct;
+      const pesoCen = cenOrd * cenPct;
+      const pesoTotal = pesoAlm + pesoCen;
+      const turno = pesoAlm >= pesoCen ? 'Almuerzo' : 'Cena';
+      return { id, name: r.n, zona: r.z, coord: r.o, almOrd, almRid, almPct, cenOrd, cenRid, cenPct, pesoAlm, pesoCen, pesoTotal, turno };
+    }).filter(Boolean);
+    
+    withPeso.sort((a, b) => b.pesoTotal - a.pesoTotal);
+    const incDPrev = addD(fecha, -7);
+    const incIsFestivo = !!FEST[fecha];
+    const incIsVispera = !incIsFestivo && !!FEST[addD(fecha,1)];
+    let incAcamRef = incDPrev;
+    if(incIsFestivo){
+      const dw0=pd(incDPrev).getUTCDay();
+      incAcamRef=dw0!==0?addD(incDPrev,-dw0):incDPrev;
+    } else if(incIsVispera){
+      const dw0=pd(incDPrev).getUTCDay();
+      const daysToFri=dw0===5?0:(dw0>5?dw0-5:dw0+2);
+      incAcamRef=daysToFri===0?incDPrev:addD(incDPrev,-daysToFri);
+    }
+    const top10 = [];
+    const excluidos = [];
+    for(const r of withPeso){
+      if(top10.length>=10) break;
+      if(!r.coord || r.coord==='' || r.coord==='—' || r.coord==='–'){
+        excluidos.push({...r, acamSecs: null, sinCoord: true});
+        continue;
+      }
+      const aT=acamTramo(r.id,incAcamRef);
+      const acamTurno = r.turno==='Almuerzo' ? aT.al : aT.ce;
+      if(acamTurno!=null && acamTurno>720){
+        excluidos.push({...r, acamSecs: acamTurno});
+        continue;
+      }
+      const ridRef = r.turno === 'Almuerzo' ? r.almRid : r.cenRid;
+      const pctRef = r.turno === 'Almuerzo' ? r.almPct : r.cenPct;
+      const acamOk = acamTurno == null || acamTurno < 720;
+      const ajInc = acamOk ? (pctRef > 0.30 ? 2 : pctRef >= 0.12 ? 1 : 0) : 0;
+      const capRec = (ridRef != null && ridRef > 0) ? ridRef + ajInc : null;
+      const ajBloqueado = !acamOk && pctRef >= 0.12;
+      top10.push({...r, acamSecs: acamTurno, capRec, ajInc, ajBloqueado});
+    }
+    
+    const dow = incDOW(fecha);
+    const refDow = incDOW(ref);
+    let titulo = incEsc(semana) + ' — ' + incEsc(dow) + ' ' + incFmt(fecha);
+    if (vispera) titulo += ' <span style="background:#f59e0b;color:#fff;font-size:11px;padding:1px 5px;border-radius:3px;font-weight:600">VÍSPERA</span>';
+    if (FEST[fecha]) titulo += ' <span style="background:#ef4444;color:#fff;font-size:11px;padding:1px 5px;border-radius:3px;font-weight:600">FESTIVO</span>';
+    
+    html += '<div style="margin-bottom:20px">';
+    html += '<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">';
+    html += '<h3 style="margin:0;font-size:14px;font-weight:700">' + titulo + '</h3>';
+    html += '<span style="font-size:12px;color:#666">Ref. año ant.: ' + incEsc(refDow) + ' ' + incFmt(ref) + '</span>';
+    html += '</div>';
+    
+    if (top10.length === 0) {
+      html += '<p style="color:#888;font-size:13px;margin:0">Sin restaurantes con >45% ese día.</p>';
+    } else {
+      html += '<table style="width:100%;border-collapse:collapse;font-size:12px">';
+      html += '<thead><tr style="background:#f3f4f6">';
+      html += '<th style="text-align:left;padding:4px 6px;border-bottom:1px solid #e5e7eb">#</th>';
+      html += '<th style="text-align:left;padding:4px 6px;border-bottom:1px solid #e5e7eb">Restaurante</th>';
+      html += '<th style="text-align:left;padding:4px 6px;border-bottom:1px solid #e5e7eb">Coord</th>';
+      html += '<th style="text-align:center;padding:4px 6px;border-bottom:1px solid #e5e7eb">Turno</th>';
+      html += '<th style="text-align:center;padding:4px 6px;border-bottom:1px solid #e5e7eb">Alm Ped</th>';
+      html += '<th style="text-align:center;padding:4px 6px;border-bottom:1px solid #e5e7eb">Alm %45</th>';
+      html += '<th style="text-align:center;padding:4px 6px;border-bottom:1px solid #e5e7eb">Cena Ped</th>';
+      html += '<th style="text-align:center;padding:4px 6px;border-bottom:1px solid #e5e7eb">Cena %45</th>';
+      html += '<th style="text-align:center;padding:4px 6px;border-bottom:1px solid #e5e7eb;background:#eff6ff;color:#1d4ed8" title="Riders año anterior + ajuste por %>45min (≥12%→+1, >30%→+2)">🏍 Riders rec.</th>';
+      html += '<th style="text-align:center;padding:4px 6px;border-bottom:1px solid #e5e7eb;background:#f0fdf4;color:#166534" title="Riders que hubo el día de referencia del año anterior">Riders ref.</th>';
+      html += '<th style="text-align:center;padding:4px 6px;border-bottom:1px solid #e5e7eb;background:#faf5ff;color:#7c3aed" title="Diferencia riders recomendados vs riders del año anterior">Dif.</th>';
+      html += '</tr></thead><tbody>';
+      top10.forEach(function(r, i) {
+        const bg = i % 2 === 0 ? '#fff' : '#f9fafb';
+        const turnoColor = r.turno === 'Almuerzo' ? '#f59e0b' : '#3b82f6';
+        const almHi = r.almPct > 0.45 ? 'color:#ef4444;font-weight:700' : '';
+        const cenHi = r.cenPct > 0.45 ? 'color:#ef4444;font-weight:700' : '';
+        html += '<tr style="background:' + bg + '">';
+        html += '<td style="padding:4px 6px;color:#888">' + (i+1) + '</td>';
+        html += '<td style="padding:4px 6px;font-weight:500">' + incEsc(r.name) + '</td>';
+        html += '<td style="padding:4px 6px;color:#555">' + incEsc(r.coord || '—') + '</td>';
+        html += '<td style="padding:4px 6px;text-align:center"><span style="background:' + turnoColor + ';color:#fff;font-size:11px;padding:1px 5px;border-radius:3px">' + r.turno + '</span></td>';
+        html += '<td style="padding:4px 6px;text-align:center">' + r.almOrd + '</td>';
+        html += '<td style="padding:4px 6px;text-align:center;' + almHi + '">' + (r.almPct*100).toFixed(1) + '%</td>';
+        html += '<td style="padding:4px 6px;text-align:center">' + r.cenOrd + '</td>';
+        html += '<td style="padding:4px 6px;text-align:center;' + cenHi + '">' + (r.cenPct*100).toFixed(1) + '%</td>';
+        let capRecTxt;
+        if (r.capRec == null) {
+          capRecTxt = '<span style="color:#aaa">—</span>';
+        } else if (r.ajBloqueado) {
+          capRecTxt = '<strong>' + r.capRec + '</strong>'
+            + '<span style="font-size:10px;color:#f97316;margin-left:3px" title="Ajuste bloqueado: Acam M-1 ≥12min en este tramo — problema de cocina">🍳</span>';
+        } else {
+          capRecTxt = '<strong>' + r.capRec + '</strong>'
+            + (r.ajInc > 0 ? '<span style="font-size:10px;color:#93c5fd;margin-left:2px">(+' + r.ajInc + ')</span>' : '');
+        }
+        html += '<td style="padding:4px 6px;text-align:center;background:#eff6ff;color:#1d4ed8">' + capRecTxt + '</td>';
+        const ridRef = r.turno === 'Almuerzo' ? r.almRid : r.cenRid;
+        const ridRefTxt = ridRef != null && ridRef > 0 ? ridRef : '<span style="color:#aaa">—</span>';
+        html += '<td style="padding:4px 6px;text-align:center;background:#f0fdf4;color:#166534">' + ridRefTxt + '</td>';
+        const dif = (r.capRec != null && ridRef != null && ridRef > 0) ? (r.capRec - ridRef) : null;
+        const difTxt = dif != null
+          ? '<strong style="color:' + (dif > 0 ? '#dc2626' : dif < 0 ? '#16a34a' : '#888') + '">' + (dif > 0 ? '+' : '') + dif + '</strong>'
+          : '<span style="color:#aaa">—</span>';
+        html += '<td style="padding:4px 6px;text-align:center;background:#faf5ff">' + difTxt + '</td>';
+        html += '</tr>';
+      });
+      if(excluidos.length>0){
+        html += '<tr><td colspan="11" style="padding:6px 8px;background:#fef3c7;font-size:11px;color:#92400e;border-top:2px solid #f59e0b">';
+        html += '⚠️ <strong>Excluidos (pasados al siguiente):</strong> ';
+        html += excluidos.map(e=>{
+        if(e.sinCoord) return '<span style="margin-right:8px">'+incEsc(e.name)+' (sin coordinador)</span>';
+        return '<span style="margin-right:8px">'+incEsc(e.name)+' ('+(e.acamSecs/60).toFixed(0)+'min '+e.turno+')</span>';
+      }).join('');
+        html += '</td></tr>';
+      }
+      html += '</tbody></table>';
+    }
+    html += '</div>';
+  });
+  
+  html += '</div>';
+  sec.innerHTML = html;
+  
+  const sel = sec.querySelector('#incCoordSel');
+  if (sel) {
+    sel.addEventListener('change', function() {
+      renderIncentivos(this.value);
+    });
+  }
+}
+
+// Expose to outer scope
+window._incRenderFn = renderIncentivos;
+
 })();
+
+/* ===== INCENTIVOS Y METAS: UI injection (fuera del IIFE) ===== */
+(function(){
+  // Add tab switcher after h1
+  const h1 = document.querySelector('h1');
+  if (h1 && !document.getElementById('incTabBar')) {
+    const bar = document.createElement('div');
+    bar.id = 'incTabBar';
+    bar.style.cssText = 'display:flex;gap:0;border-bottom:2px solid #e5e7eb;margin-bottom:16px;margin-top:8px';
+    bar.innerHTML = '<button id="incTabCap" style="padding:7px 16px;font-size:13px;font-weight:600;background:none;border:none;border-bottom:2px solid #2563eb;margin-bottom:-2px;color:#2563eb;cursor:pointer">Capacidad recomendada</button>' +
+      '<button id="incTabInc" style="padding:7px 16px;font-size:13px;font-weight:600;background:none;border:none;color:#6b7280;cursor:pointer">Incentivos y metas</button>';
+    h1.parentNode.insertBefore(bar, h1.nextSibling);
+    
+    // Add incentivos section
+    const incSec = document.createElement('div');
+    incSec.id = 'incSec';
+    incSec.style.display = 'none';
+    document.querySelector('.wrap') ? document.querySelector('.wrap').appendChild(incSec) : document.body.appendChild(incSec);
+    
+    // Collect all capacity elements
+    const capEls = [];
+    setTimeout(function(){
+      // Everything in .wrap except our additions
+      const wrap = document.querySelector('.wrap');
+      if (wrap) {
+        Array.from(wrap.children).forEach(function(el) {
+          if (el.id !== 'incTabBar' && el.id !== 'incSec') capEls.push(el);
+        });
+      }
+      
+      document.getElementById('incTabCap').addEventListener('click', function() {
+        this.style.cssText = 'padding:7px 16px;font-size:13px;font-weight:600;background:none;border:none;border-bottom:2px solid #2563eb;margin-bottom:-2px;color:#2563eb;cursor:pointer';
+        document.getElementById('incTabInc').style.cssText = 'padding:7px 16px;font-size:13px;font-weight:600;background:none;border:none;color:#6b7280;cursor:pointer';
+        capEls.forEach(function(el){ el.style.display = ''; });
+        document.getElementById('incSec').style.display = 'none';
+      });
+      
+      document.getElementById('incTabInc').addEventListener('click', function() {
+        this.style.cssText = 'padding:7px 16px;font-size:13px;font-weight:600;background:none;border:none;border-bottom:2px solid #2563eb;margin-bottom:-2px;color:#2563eb;cursor:pointer';
+        document.getElementById('incTabCap').style.cssText = 'padding:7px 16px;font-size:13px;font-weight:600;background:none;border:none;color:#6b7280;cursor:pointer';
+        capEls.forEach(function(el){ el.style.display = 'none'; });
+        const sec = document.getElementById('incSec');
+        sec.style.display = 'block';
+        if (window._incRenderFn) {
+          try { window._incRenderFn(''); } catch(e) { sec.innerHTML = '<p style="color:red;padding:12px">Error: ' + e.message + '</p>'; }
+        } else {
+          sec.innerHTML = '<p style="color:red;padding:12px">_incRenderFn no disponible</p>';
+        }
+      });
+    }, 300);
+  }
+})(); /* end INCENTIVOS UI */
+
 </script>
 </body>
 </html>
