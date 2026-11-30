@@ -951,10 +951,29 @@ window._facRender = function() {
     html += '<th style="position:sticky;top:0;z-index:1;background:#F4F9F8;color:#5E7471;font-size:10.5px;font-weight:650;text-transform:uppercase;letter-spacing:.3px;padding:9px 10px;border-bottom:1px solid #DCE9E6;text-align:center;white-space:nowrap">Total</th>';
     html += '</tr></thead><tbody>';
 
+    // Build per-restaurant per-date rider counts from AGG
+    var riderNamesArr = AGG && AGG.riders ? AGG.riders : [];
+    var restRiderDate = {}; // {code: {date: {riderName: orderCount}}}
+    if (AGG && AGG.data) {
+      Object.keys(AGG.data).forEach(function(key) {
+        var parts = key.split('|'); var code = parts[0]; var date = parts[1];
+        if (!qDates || qDates.indexOf(date) < 0) return;
+        var slotData = AGG.data[key];
+        if (!Array.isArray(slotData)) return;
+        if (!restRiderDate[code]) restRiderDate[code] = {};
+        if (!restRiderDate[code][date]) restRiderDate[code][date] = {};
+        for (var i = 0; i < slotData.length; i += 3) {
+          var rn = riderNamesArr[slotData[i]];
+          if (rn) restRiderDate[code][date][rn] = (restRiderDate[code][date][rn] || 0) + slotData[i+2];
+        }
+      });
+    }
+
     restCodes.forEach(function(c, idx) {
       var rowTotal = 0;
-      var rowHtml = '<tr data-code="' + c + '" style="' + (idx%2===0?'background:#fff':'background:#F9FCFB') + '">';
-      rowHtml += '<td style="position:sticky;left:0;z-index:2;background:' + (idx%2===0?'#fff':'#F9FCFB') + ';padding:5px 10px;border-bottom:1px solid #EEF4F3;text-align:left;white-space:nowrap;font-weight:500">' + (RNAMES[c] || c) + '</td>';
+      var bg = idx%2===0?'#fff':'#F9FCFB';
+      var rowHtml = '<tr data-code="' + c + '" style="background:' + bg + '">';
+      rowHtml += '<td style="position:sticky;left:0;z-index:2;background:' + bg + ';padding:5px 10px;border-bottom:1px solid #EEF4F3;text-align:left;white-space:nowrap;font-weight:600">' + (RNAMES[c] || c) + '</td>';
       rowHtml += '<td style="padding:5px 10px;border-bottom:1px solid #EEF4F3;text-align:left;white-space:nowrap;color:#5E7471">' + (RCOORD[c] || '—') + '</td>';
       qDates.forEach(function(d) {
         var v = byRestDate[c] && byRestDate[c][d];
@@ -966,7 +985,33 @@ window._facRender = function() {
       rowHtml += '<td style="padding:5px 10px;border-bottom:1px solid #EEF4F3;text-align:center;font-weight:750;background:#E3F5F2">' + rowTotal + '</td>';
       rowHtml += '</tr>';
       html += rowHtml;
+
+      // Rider sub-rows for this restaurant
+      var allRidersForRest = {};
+      qDates.forEach(function(d) {
+        if (restRiderDate[c] && restRiderDate[c][d]) {
+          Object.keys(restRiderDate[c][d]).forEach(function(rn) { allRidersForRest[rn] = 1; });
+        }
+      });
+      var riderList = Object.keys(allRidersForRest).sort();
+      riderList.forEach(function(rn) {
+        var riderTotal = 0;
+        var subHtml = '<tr data-code="' + c + '" data-rider="1" style="background:' + (bg === '#fff' ? '#F4FAF9' : '#EEF5F3') + '">';
+        subHtml += '<td style="position:sticky;left:0;z-index:2;background:' + (bg === '#fff' ? '#F4FAF9' : '#EEF5F3') + ';padding:3px 10px 3px 22px;border-bottom:1px solid #EEF4F3;text-align:left;white-space:nowrap;color:#2D7A71;font-size:11px">↳ ' + rn + '</td>';
+        subHtml += '<td style="padding:3px 10px;border-bottom:1px solid #EEF4F3;text-align:left;color:#B8C4C2;font-size:11px">—</td>';
+        qDates.forEach(function(d) {
+          var cnt = restRiderDate[c] && restRiderDate[c][d] && restRiderDate[c][d][rn] ? restRiderDate[c][d][rn] : 0;
+          riderTotal += cnt;
+          subHtml += '<td style="padding:3px 6px;border-bottom:1px solid #EEF4F3;text-align:center;font-size:11px;' + (cnt > 0 ? 'color:#2D7A71' : 'color:#B8C4C2') + '">' + (cnt > 0 ? cnt : '·') + '</td>';
+        });
+        subHtml += '<td style="padding:3px 10px;border-bottom:1px solid #EEF4F3;text-align:center;font-size:11px;color:#2D7A71;font-weight:600">' + (riderTotal || '·') + '</td>';
+        subHtml += '</tr>';
+        html += subHtml;
+      });
     });
+
+    // Store per-restaurant rider data in state for download
+    window._facRestRiderDate = restRiderDate;
 
     // Totals row
     html += '<tr style="background:#E3F5F2"><td style="position:sticky;left:0;z-index:2;background:#E3F5F2;padding:7px 10px;border-top:2px solid #14A394;text-align:left;font-weight:750">Total</td>';
@@ -1003,18 +1048,29 @@ window._facFilterSearch = function(val) {
   // Show/hide rows; last row (totals) always visible
   var rows = tbody.querySelectorAll('tr');
   var visCount = 0;
+  // Track which restaurant codes are visible (for sub-rows)
+  var visibleCodes = {};
   rows.forEach(function(tr, idx) {
     if (idx === rows.length - 1) return; // totals row
-    var restName = (tr.querySelector('td:first-child') || {}).textContent || '';
+    var isRider = tr.getAttribute('data-rider') === '1';
     var restCode = tr.getAttribute('data-code') || '';
     if (!searchLow) {
       tr.style.display = '';
-      visCount++;
+      if (!isRider) visCount++;
       return;
     }
+    if (isRider) {
+      // Show rider sub-row only if its parent restaurant is visible
+      var riderName = (tr.querySelector('td:first-child') || {}).textContent || '';
+      var riderMatch = riderName.toLowerCase().indexOf(searchLow) >= 0;
+      if (visibleCodes[restCode] || riderMatch) { tr.style.display = ''; }
+      else tr.style.display = 'none';
+      return;
+    }
+    var restName = (tr.querySelector('td:first-child') || {}).textContent || '';
     var nameMatch = restName.toLowerCase().indexOf(searchLow) >= 0;
     var riderMatch = st.ridersByRest && st.ridersByRest[restCode] && Object.keys(st.ridersByRest[restCode]).some(function(rn) { return rn.indexOf(searchLow) >= 0; });
-    if (nameMatch || riderMatch) { tr.style.display = ''; visCount++; }
+    if (nameMatch || riderMatch) { tr.style.display = ''; visCount++; visibleCodes[restCode] = 1; }
     else tr.style.display = 'none';
   });
 
@@ -1032,41 +1088,377 @@ window._facDownload = function() {
     return qDates.some(function(d) { return st.byRestDate[c][d] && st.byRestDate[c][d].orders > 0; });
   }).sort(function(a,b){ return (st.RNAMES[a]||a).localeCompare(st.RNAMES[b]||b,'es'); });
 
-  // Build detailed CSV from AVHD (order-level detail per restaurant per date)
-  var rows = [['Fecha','Restaurante','Coordinador','Nº Pedidos','Riders']];
+  // Per-rider per-date per-restaurant counts (from _facRestRiderDate built during render)
+  var restRiderDate = window._facRestRiderDate || {};
 
-  // Build rider names map from AGG
-  var riderNames = [];
-  if (st.AGG && st.AGG.riders) riderNames = st.AGG.riders;
+  // Helper to escape XML characters
+  function xe(s) { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 
+  // Build data rows: one row per rider per restaurant per date
+  // Columns: Fecha | Restaurante | Coordinador | Rider | Nº Pedidos
+  var dataRows = [];
   restCodes.forEach(function(c) {
     qDates.forEach(function(d) {
       var v = st.byRestDate[c] && st.byRestDate[c][d];
       if (!v || !v.orders) return;
-      // Try to get rider detail from AGG data
-      var riderSet = {};
-      if (st.AGG && st.AGG.data) {
-        var key = c + '|' + d;
-        var slotData = st.AGG.data[key];
-        if (slotData) {
-          for (var i = 0; i < slotData.length; i += 3) {
-            var rIdx = slotData[i];
-            if (riderNames[rIdx]) riderSet[riderNames[rIdx]] = 1;
-          }
-        }
+      var riderDate = restRiderDate[c] && restRiderDate[c][d];
+      if (riderDate && Object.keys(riderDate).length > 0) {
+        Object.keys(riderDate).sort().forEach(function(rn) {
+          var cnt = riderDate[rn];
+          if (cnt > 0) dataRows.push([d, st.RNAMES[c]||c, st.RCOORD[c]||'', rn, cnt]);
+        });
+      } else {
+        // Fallback: no rider breakdown available
+        dataRows.push([d, st.RNAMES[c]||c, st.RCOORD[c]||'', '(sin desglose)', v.orders]);
       }
-      var ridersStr = Object.keys(riderSet).sort().join('; ') || v.riders + ' rider(s)';
-      rows.push([d, st.RNAMES[c] || c, st.RCOORD[c] || '', v.orders, ridersStr]);
     });
   });
 
-  var csv = rows.map(function(r) { return r.map(function(v){ var s=String(v||''); return s.includes(',') || s.includes('"') || s.includes('\n') ? '"'+s.replace(/"/g,'""')+'"' : s; }).join(','); }).join('\n');
-  var blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8;' });
+  // Generate SpreadsheetML XML (opens natively in Excel)
+  function cellStr(v) { return '<Cell><Data ss:Type="String">' + xe(v) + '</Data></Cell>'; }
+  function cellNum(v) { return '<Cell><Data ss:Type="Number">' + Number(v) + '</Data></Cell>'; }
+
+  var hdrStyle = ' ss:StyleID="hdr"';
+  var xml = '<?xml version="1.0" encoding="UTF-8"?>\n' +
+    '<?mso-application progid="Excel.Sheet"?>\n' +
+    '<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"\n' +
+    '  xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"\n' +
+    '  xmlns:x="urn:schemas-microsoft-com:office:excel">\n' +
+    '<Styles>\n' +
+    '  <Style ss:ID="hdr"><Font ss:Bold="1"/><Interior ss:Color="#E3F5F2" ss:Pattern="Solid"/></Style>\n' +
+    '</Styles>\n' +
+    '<Worksheet ss:Name="Facturación">\n<Table>\n' +
+    '<Column ss:Width="90"/><Column ss:Width="180"/><Column ss:Width="130"/><Column ss:Width="160"/><Column ss:Width="80"/>\n' +
+    '<Row>' +
+    '<Cell' + hdrStyle + '><Data ss:Type="String">Fecha</Data></Cell>' +
+    '<Cell' + hdrStyle + '><Data ss:Type="String">Restaurante</Data></Cell>' +
+    '<Cell' + hdrStyle + '><Data ss:Type="String">Coordinador</Data></Cell>' +
+    '<Cell' + hdrStyle + '><Data ss:Type="String">Rider</Data></Cell>' +
+    '<Cell' + hdrStyle + '><Data ss:Type="String">Nº Pedidos</Data></Cell>' +
+    '</Row>\n';
+
+  dataRows.forEach(function(r) {
+    xml += '<Row>' + cellStr(r[0]) + cellStr(r[1]) + cellStr(r[2]) + cellStr(r[3]) + cellNum(r[4]) + '</Row>\n';
+  });
+
+  xml += '</Table>\n</Worksheet>\n</Workbook>';
+
+  var blob = new Blob([xml], { type: 'application/vnd.ms-excel;charset=utf-8;' });
   var url = URL.createObjectURL(blob);
   var a = document.createElement('a');
-  a.href = url; a.download = 'facturacion_' + (st.selQ||'') + (st.selCoord?'_'+st.selCoord:'') + '.csv';
+  a.href = url; a.download = 'facturacion_' + (st.selQ||'') + (st.selCoord?'_'+st.selCoord:'') + '.xlsx';
   document.body.appendChild(a); a.click();
   setTimeout(function(){ document.body.removeChild(a); URL.revokeObjectURL(url); }, 1000);
+};
+
+/* ===== TARIFA ===== */
+window._tarRender = function() {
+  var sec = document.getElementById('tarSec');
+  if (!sec) return;
+
+  var docs = null;
+  try { docs = window.parent && window.parent.MD_DOCS; } catch(e) {}
+  if (!docs) {
+    sec.innerHTML = '<p style="color:#b91c1c;padding:16px">No se pueden leer los datos del panel (sin acceso al parent).</p>';
+    return;
+  }
+
+  // Grab helper (same as facturación)
+  function grabTar(doc, name) {
+    var re = new RegExp('(?:const|let|var)\\s+' + name + '\\s*=\\s*');
+    var m = re.exec(doc);
+    if (!m) return null;
+    try { return JSON.parse(doc.slice(m.index + m[0].length, doc.length)); } catch(e) {
+      var i = m.index + m[0].length, d = 0, ins = false;
+      for (var j = i; j < doc.length; j++) {
+        var c = doc.charCodeAt(j);
+        if (ins) { if (c === 92) { j++; continue; } if (c === 34) ins = false; }
+        else if (c === 34) ins = true;
+        else if (c === 123 || c === 91) d++;
+        else if (c === 125 || c === 93) { d--; if (d === 0) { try { return JSON.parse(doc.slice(i, j+1)); } catch(e2) { return null; } } }
+      }
+      return null;
+    }
+  }
+
+  // Find docs
+  var kAvhd = -1, kDs = -1, kPr = -1;
+  for (var i = 0; i < docs.length; i++) {
+    if (kAvhd < 0 && /(?:const|let|var)\s+AVHD\s*=/.test(docs[i])) kAvhd = i;
+    if (kDs < 0 && /(?:const|let|var)\s+DS\s*=\s*\{"meta"/.test(docs[i])) kDs = i;
+    if (kPr < 0 && /(?:const|let|var)\s+PR\s*=\s*\{"dates"/.test(docs[i])) kPr = i;
+  }
+
+  var AVHD = kAvhd >= 0 ? grabTar(docs[kAvhd], 'AVHD') : null;
+  var DS = kDs >= 0 ? grabTar(docs[kDs], 'DS') : null;
+  var PR = kPr >= 0 ? grabTar(docs[kPr], 'PR') : null;
+
+  // Restaurant name + coordinator map
+  var RNAMES = {}, RCOORD = {};
+  if (DS && DS.restaurants) {
+    DS.restaurants.forEach(function(r) {
+      RNAMES[String(r.code)] = r.name || String(r.code);
+      RCOORD[String(r.code)] = r.owner || '';
+    });
+  }
+
+  // Collect all dates
+  var allDates = [], dateSet = {};
+  if (AVHD) { Object.keys(AVHD).forEach(function(d) { if (/^\d{4}-\d{2}-\d{2}$/.test(d) && !dateSet[d]) { dateSet[d]=1; allDates.push(d); } }); }
+  if (PR && PR.dates) { PR.dates.forEach(function(d) { if (!dateSet[d]) { dateSet[d]=1; allDates.push(d); } }); }
+  allDates.sort();
+
+  if (!allDates.length) {
+    sec.innerHTML = '<p style="color:#78716c;padding:16px">📭 Aún no hay datos de pedidos cargados en el panel.</p>';
+    return;
+  }
+
+  // Build quincenas
+  function getQuincenasTar(dates) {
+    var qs = {};
+    dates.forEach(function(d) {
+      var m = d.slice(0,7);
+      var day = parseInt(d.slice(8,10));
+      var q = m + (day <= 15 ? '-Q1' : '-Q2');
+      if (!qs[q]) qs[q] = { label: (day <= 15 ? '01-15 ' : '16-fin ') + d.slice(5,7) + '/' + d.slice(0,4), dates: [], key: q };
+      qs[q].dates.push(d);
+    });
+    return qs;
+  }
+  var quincenas = getQuincenasTar(allDates);
+  var qKeys = Object.keys(quincenas).sort();
+
+  // All coordinators
+  var coordSet = {};
+  if (DS && DS.restaurants) DS.restaurants.forEach(function(r) { if (r.owner) coordSet[r.owner] = 1; });
+  var allCoords = Object.keys(coordSet).sort();
+
+  // Current filter state
+  var selQ = document.getElementById('tarSelQ') ? document.getElementById('tarSelQ').value : (qKeys[qKeys.length-1] || '');
+  var selCoord = document.getElementById('tarSelCoord') ? document.getElementById('tarSelCoord').value : '';
+
+  // Helper: is V-D (viernes=5, sábado=6, domingo=0)
+  function isVD(dateStr) {
+    var d = new Date(dateStr + 'T12:00:00Z');
+    var dow = d.getUTCDay();
+    return dow === 0 || dow === 5 || dow === 6;
+  }
+
+  // Compute per-restaurant stats from AVHD for the selected quincena
+  var qDates = (quincenas[selQ] || { dates: [] }).dates;
+
+  // stats[code] = { pedVD:0, flag45VD:0, flag60VD:0, pedLJ:0, flag45LJ:0, flag60LJ:0 }
+  var stats = {};
+  var allRestCodes = {};
+
+  if (AVHD) {
+    qDates.forEach(function(date) {
+      var vd = isVD(date);
+      if (!AVHD[date]) return;
+      Object.keys(AVHD[date]).forEach(function(code) {
+        if (selCoord && RCOORD[code] !== selCoord) return;
+        if (!stats[code]) stats[code] = { pedVD:0, flag45VD:0, flag60VD:0, pedLJ:0, flag45LJ:0, flag60LJ:0 };
+        allRestCodes[code] = 1;
+        var orders = AVHD[date][code];
+        if (!Array.isArray(orders)) return;
+        orders.forEach(function(o) {
+          var secs = typeof o[5] === 'number' ? o[5] : (o[5] === true ? 99999 : 0);
+          var f45 = secs > 2700 ? 1 : 0;
+          var f60 = secs > 3600 ? 1 : 0;
+          if (vd) {
+            stats[code].pedVD++;
+            stats[code].flag45VD += f45;
+            stats[code].flag60VD += f60;
+          } else {
+            stats[code].pedLJ++;
+            stats[code].flag45LJ += f45;
+            stats[code].flag60LJ += f60;
+          }
+        });
+      });
+    });
+  } else if (PR && PR.R) {
+    // Fallback: use PR data (no flag info available)
+    qDates.forEach(function(date) {
+      if (!PR.R[date]) return;
+      Object.keys(PR.R[date]).forEach(function(code) {
+        if (selCoord && RCOORD[code] !== selCoord) return;
+        if (!stats[code]) stats[code] = { pedVD:0, flag45VD:0, flag60VD:0, pedLJ:0, flag45LJ:0, flag60LJ:0 };
+        allRestCodes[code] = 1;
+        var v = PR.R[date][code];
+        var orders = v[0] || 0;
+        if (isVD(date)) stats[code].pedVD += orders;
+        else stats[code].pedLJ += orders;
+      });
+    });
+  }
+
+  var restCodes = Object.keys(stats).filter(function(c) {
+    return stats[c].pedVD > 0 || stats[c].pedLJ > 0;
+  }).sort(function(a,b) {
+    return (RNAMES[a]||a).localeCompare(RNAMES[b]||b, 'es');
+  });
+
+  // Build HTML
+  var html = '<div style="padding:12px 16px">';
+  // Filter bar
+  html += '<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px">';
+  html += '<div style="display:flex;flex-direction:column;gap:3px"><span style="font-size:10.5px;font-weight:650;color:#5E7471;text-transform:uppercase;letter-spacing:.3px">Quincena</span>';
+  html += '<select id="tarSelQ" onchange="window._tarRender()" style="font:inherit;padding:5px 8px;border:1px solid #DCE9E6;border-radius:8px;background:#fff;color:#16302C">';
+  qKeys.forEach(function(k) {
+    html += '<option value="' + k + '"' + (k === selQ ? ' selected' : '') + '>' + quincenas[k].label + '</option>';
+  });
+  html += '</select></div>';
+  html += '<div style="display:flex;flex-direction:column;gap:3px"><span style="font-size:10.5px;font-weight:650;color:#5E7471;text-transform:uppercase;letter-spacing:.3px">Coordinador</span>';
+  html += '<select id="tarSelCoord" onchange="window._tarRender()" style="font:inherit;padding:5px 8px;border:1px solid #DCE9E6;border-radius:8px;background:#fff;color:#16302C">';
+  html += '<option value="">— Todos —</option>';
+  allCoords.forEach(function(c) {
+    html += '<option value="' + c.replace(/"/g,'&quot;') + '"' + (c === selCoord ? ' selected' : '') + '>' + c + '</option>';
+  });
+  html += '</select></div>';
+  html += '</div>';
+
+  if (!restCodes.length) {
+    html += '<p style="color:#78716c">Sin datos para el filtro seleccionado.</p>';
+  } else {
+    // Thresholds legend
+    html += '<div style="display:flex;gap:16px;flex-wrap:wrap;margin-bottom:12px;font-size:11.5px;color:#5E7471">';
+    html += '<span style="background:#E3F5F2;border:1px solid #14A394;padding:3px 10px;border-radius:6px;font-weight:650;color:#0B6F66">Tarifa 1 (60% Empl.): V-D ≤9%/≤2% · L-J ≤11%/≤2.5%</span>';
+    html += '<span style="background:#EEF0FF;border:1px solid #3F4AA8;padding:3px 10px;border-radius:6px;font-weight:650;color:#3F4AA8">Tarifa 2 (70% Empl.): V-D ≤8%/≤1% · L-J ≤10%/≤2%</span>';
+    html += '<span style="background:#FEF0E2;border:1px solid #F28C28;padding:3px 10px;border-radius:6px;font-weight:650;color:#9A4A0E">Tarifa 3 (80% Empl.): V-D ≤6%/≤0% · L-J ≤8%/≤1%</span>';
+    html += '</div>';
+
+    // WhatsApp copy button
+    html += '<div style="display:flex;align-items:center;gap:10px;margin-bottom:12px">';
+    html += '<button onclick="window._tarCopyWA()" id="tarWaBtn" style="display:inline-flex;align-items:center;gap:6px;border:1px solid #25D366;background:#25D366;color:#fff;font:inherit;font-size:12.5px;font-weight:650;padding:7px 14px;border-radius:9px;cursor:pointer">📋 Copiar para WhatsApp</button>';
+    html += '</div>';
+
+    // Table
+    html += '<div style="background:#fff;border:1px solid #DCE9E6;border-radius:12px;overflow:auto;max-height:calc(100vh - 280px)">';
+    html += '<table id="tarTable" style="border-collapse:separate;border-spacing:0;width:100%;font-size:12px;font-variant-numeric:tabular-nums">';
+    html += '<thead><tr>';
+    html += '<th style="position:sticky;top:0;left:0;z-index:3;background:#F4F9F8;color:#5E7471;font-size:10.5px;font-weight:650;text-transform:uppercase;letter-spacing:.3px;padding:9px 10px;border-bottom:1px solid #DCE9E6;text-align:left;white-space:nowrap;min-width:160px">Restaurante</th>';
+    html += '<th style="position:sticky;top:0;z-index:1;background:#F4F9F8;color:#5E7471;font-size:10.5px;font-weight:650;text-transform:uppercase;letter-spacing:.3px;padding:9px 8px;border-bottom:1px solid #DCE9E6;text-align:center;white-space:nowrap" colspan="3">Viernes-Domingo</th>';
+    html += '<th style="position:sticky;top:0;z-index:1;background:#F4F9F8;color:#5E7471;font-size:10.5px;font-weight:650;text-transform:uppercase;letter-spacing:.3px;padding:9px 8px;border-bottom:1px solid #DCE9E6;text-align:center;white-space:nowrap" colspan="3">Lunes-Jueves</th>';
+    html += '<th style="position:sticky;top:0;z-index:1;background:#F4F9F8;color:#5E7471;font-size:10.5px;font-weight:650;text-transform:uppercase;letter-spacing:.3px;padding:9px 10px;border-bottom:1px solid #DCE9E6;text-align:center;white-space:nowrap">Tarifa</th>';
+    html += '</tr>';
+    html += '<tr>';
+    html += '<th style="position:sticky;top:36px;left:0;z-index:3;background:#F4F9F8;color:#5E7471;font-size:10px;font-weight:650;text-transform:uppercase;letter-spacing:.3px;padding:5px 10px;border-bottom:2px solid #DCE9E6;text-align:left"></th>';
+    html += '<th style="position:sticky;top:36px;z-index:1;background:#F4F9F8;color:#5E7471;font-size:10px;font-weight:650;text-transform:uppercase;letter-spacing:.3px;padding:5px 6px;border-bottom:2px solid #DCE9E6;text-align:center">Pedidos</th>';
+    html += '<th style="position:sticky;top:36px;z-index:1;background:#F4F9F8;color:#5E7471;font-size:10px;font-weight:650;text-transform:uppercase;letter-spacing:.3px;padding:5px 6px;border-bottom:2px solid #DCE9E6;text-align:center">%&gt;45m</th>';
+    html += '<th style="position:sticky;top:36px;z-index:1;background:#F4F9F8;color:#5E7471;font-size:10px;font-weight:650;text-transform:uppercase;letter-spacing:.3px;padding:5px 6px;border-bottom:2px solid #DCE9E6;text-align:center">%&gt;60m</th>';
+    html += '<th style="position:sticky;top:36px;z-index:1;background:#F4F9F8;color:#5E7471;font-size:10px;font-weight:650;text-transform:uppercase;letter-spacing:.3px;padding:5px 6px;border-bottom:2px solid #DCE9E6;text-align:center">Pedidos</th>';
+    html += '<th style="position:sticky;top:36px;z-index:1;background:#F4F9F8;color:#5E7471;font-size:10px;font-weight:650;text-transform:uppercase;letter-spacing:.3px;padding:5px 6px;border-bottom:2px solid #DCE9E6;text-align:center">%&gt;45m</th>';
+    html += '<th style="position:sticky;top:36px;z-index:1;background:#F4F9F8;color:#5E7471;font-size:10px;font-weight:650;text-transform:uppercase;letter-spacing:.3px;padding:5px 6px;border-bottom:2px solid #DCE9E6;text-align:center">%&gt;60m</th>';
+    html += '<th style="position:sticky;top:36px;z-index:1;background:#F4F9F8;padding:5px 10px;border-bottom:2px solid #DCE9E6"></th>';
+    html += '</tr></thead><tbody>';
+
+    // Tariff assignment: returns {t, label, bg, color}
+    function getTarifa(s) {
+      var pct45vd = s.pedVD > 0 ? s.flag45VD / s.pedVD : 0;
+      var pct60vd = s.pedVD > 0 ? s.flag60VD / s.pedVD : 0;
+      var pct45lj = s.pedLJ > 0 ? s.flag45LJ / s.pedLJ : 0;
+      var pct60lj = s.pedLJ > 0 ? s.flag60LJ / s.pedLJ : 0;
+      // Tarifa 3 (80%): VD ≤6%/0%, LJ ≤8%/1%
+      if (pct45vd <= 0.06 && pct60vd <= 0.00 && pct45lj <= 0.08 && pct60lj <= 0.01) return {t:3,label:'Tarifa 3',bg:'#FEF0E2',color:'#9A4A0E'};
+      // Tarifa 2 (70%): VD ≤8%/1%, LJ ≤10%/2%
+      if (pct45vd <= 0.08 && pct60vd <= 0.01 && pct45lj <= 0.10 && pct60lj <= 0.02) return {t:2,label:'Tarifa 2',bg:'#EEF0FF',color:'#3F4AA8'};
+      // Tarifa 1 (60%): VD ≤9%/2%, LJ ≤11%/2.5%
+      if (pct45vd <= 0.09 && pct60vd <= 0.02 && pct45lj <= 0.11 && pct60lj <= 0.025) return {t:1,label:'Tarifa 1',bg:'#E3F5F2',color:'#0B6F66'};
+      return {t:0,label:'Sin tarifa',bg:'#FFF1F0',color:'#C2402B'};
+    }
+
+    function fmtPct(n, tot) {
+      if (!tot) return '<span style="color:#B8C4C2">—</span>';
+      var p = n / tot;
+      return (p*100).toFixed(1) + '%';
+    }
+
+    // Totals
+    var totVDped = 0, totVD45 = 0, totVD60 = 0, totLJped = 0, totLJ45 = 0, totLJ60 = 0;
+
+    restCodes.forEach(function(c, idx) {
+      var s = stats[c];
+      var tar = getTarifa(s);
+      var bg = idx % 2 === 0 ? '#fff' : '#F9FCFB';
+      totVDped += s.pedVD; totVD45 += s.flag45VD; totVD60 += s.flag60VD;
+      totLJped += s.pedLJ; totLJ45 += s.flag45LJ; totLJ60 += s.flag60LJ;
+
+      var pct45vdVal = s.pedVD > 0 ? s.flag45VD / s.pedVD : null;
+      var pct60vdVal = s.pedVD > 0 ? s.flag60VD / s.pedVD : null;
+      var pct45ljVal = s.pedLJ > 0 ? s.flag45LJ / s.pedLJ : null;
+      var pct60ljVal = s.pedLJ > 0 ? s.flag60LJ / s.pedLJ : null;
+
+      function pctStyle(val, threshold) {
+        if (val === null) return '';
+        return val > threshold ? 'color:#C2402B;font-weight:700' : 'color:#1F6B45';
+      }
+
+      html += '<tr style="background:' + bg + '">';
+      html += '<td style="position:sticky;left:0;z-index:2;background:' + bg + ';padding:5px 10px;border-bottom:1px solid #EEF4F3;text-align:left;white-space:nowrap;font-weight:500">' + (RNAMES[c] || c) + '</td>';
+      html += '<td style="padding:5px 8px;border-bottom:1px solid #EEF4F3;text-align:center">' + (s.pedVD || '<span style="color:#B8C4C2">—</span>') + '</td>';
+      html += '<td style="padding:5px 8px;border-bottom:1px solid #EEF4F3;text-align:center;' + pctStyle(pct45vdVal, 0.09) + '">' + fmtPct(s.flag45VD, s.pedVD) + '</td>';
+      html += '<td style="padding:5px 8px;border-bottom:1px solid #EEF4F3;text-align:center;' + pctStyle(pct60vdVal, 0.02) + '">' + fmtPct(s.flag60VD, s.pedVD) + '</td>';
+      html += '<td style="padding:5px 8px;border-bottom:1px solid #EEF4F3;text-align:center">' + (s.pedLJ || '<span style="color:#B8C4C2">—</span>') + '</td>';
+      html += '<td style="padding:5px 8px;border-bottom:1px solid #EEF4F3;text-align:center;' + pctStyle(pct45ljVal, 0.11) + '">' + fmtPct(s.flag45LJ, s.pedLJ) + '</td>';
+      html += '<td style="padding:5px 8px;border-bottom:1px solid #EEF4F3;text-align:center;' + pctStyle(pct60ljVal, 0.025) + '">' + fmtPct(s.flag60LJ, s.pedLJ) + '</td>';
+      html += '<td style="padding:5px 10px;border-bottom:1px solid #EEF4F3;text-align:center"><span style="background:' + tar.bg + ';color:' + tar.color + ';font-weight:700;font-size:11px;padding:2px 9px;border-radius:999px">' + tar.label + '</span></td>';
+      html += '</tr>';
+    });
+
+    // Totals row
+    html += '<tr style="background:#E3F5F2">';
+    html += '<td style="position:sticky;left:0;z-index:2;background:#E3F5F2;padding:7px 10px;border-top:2px solid #14A394;text-align:left;font-weight:750">Total</td>';
+    html += '<td style="padding:7px 8px;border-top:2px solid #14A394;text-align:center;font-weight:750">' + totVDped + '</td>';
+    html += '<td style="padding:7px 8px;border-top:2px solid #14A394;text-align:center;font-weight:750">' + fmtPct(totVD45, totVDped) + '</td>';
+    html += '<td style="padding:7px 8px;border-top:2px solid #14A394;text-align:center;font-weight:750">' + fmtPct(totVD60, totVDped) + '</td>';
+    html += '<td style="padding:7px 8px;border-top:2px solid #14A394;text-align:center;font-weight:750">' + totLJped + '</td>';
+    html += '<td style="padding:7px 8px;border-top:2px solid #14A394;text-align:center;font-weight:750">' + fmtPct(totLJ45, totLJped) + '</td>';
+    html += '<td style="padding:7px 8px;border-top:2px solid #14A394;text-align:center;font-weight:750">' + fmtPct(totLJ60, totLJped) + '</td>';
+    html += '<td style="padding:7px 10px;border-top:2px solid #14A394"></td>';
+    html += '</tr>';
+
+    html += '</tbody></table></div>';
+  }
+
+  html += '</div>';
+  sec.innerHTML = html;
+
+  // Store state for WA copy
+  window._tarState = { restCodes: restCodes, stats: stats || {}, RNAMES: RNAMES, RCOORD: RCOORD, selQ: selQ, quincenas: quincenas };
+};
+
+window._tarCopyWA = function() {
+  var st = window._tarState;
+  if (!st) return;
+  var lines = [];
+  var q = st.quincenas[st.selQ];
+  lines.push('*Tarifa pedidos · ' + (q ? q.label : st.selQ) + '*');
+  lines.push('');
+
+  function pct(n, tot) { if (!tot) return '—'; return (n/tot*100).toFixed(1)+'%'; }
+
+  st.restCodes.forEach(function(c) {
+    var s = st.stats[c];
+    if (!s) return;
+    lines.push('*' + (st.RNAMES[c] || c) + '*');
+    if (s.pedVD > 0) lines.push('  V-D: ' + s.pedVD + ' ped · >45m: ' + pct(s.flag45VD, s.pedVD) + ' · >60m: ' + pct(s.flag60VD, s.pedVD));
+    if (s.pedLJ > 0) lines.push('  L-J: ' + s.pedLJ + ' ped · >45m: ' + pct(s.flag45LJ, s.pedLJ) + ' · >60m: ' + pct(s.flag60LJ, s.pedLJ));
+  });
+
+  var text = lines.join('\n');
+  var btn = document.getElementById('tarWaBtn');
+  var copy = function() {
+    if (btn) { btn.textContent = '✅ ¡Copiado!'; btn.style.background = '#128C7E'; }
+    setTimeout(function() { if (btn) { btn.textContent = '📋 Copiar para WhatsApp'; btn.style.background = '#25D366'; } }, 2500);
+  };
+  navigator.clipboard.writeText(text).then(copy).catch(function() {
+    var ta = document.createElement('textarea'); ta.value = text;
+    ta.style.cssText = 'position:fixed;opacity:0;top:0;left:0;';
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); } catch(e) {}
+    document.body.removeChild(ta); copy();
+  });
 };
 
 /* ===== REGISTRO DE INCENTIVOS ===== */
@@ -1312,7 +1704,8 @@ window._incRenderRegistros = function() {
     bar.innerHTML =
       '<button id="incTabCap" style="' + TAB_S_ON  + '">Capacidad recomendada</button>' +
       '<button id="incTabInc" style="' + TAB_S_OFF + '">Incentivos y metas</button>' +
-      '<button id="incTabFac" style="' + TAB_S_OFF + '">Facturación</button>';
+      '<button id="incTabFac" style="' + TAB_S_OFF + '">Facturación</button>' +
+      '<button id="incTabTar" style="' + TAB_S_OFF + '">Tarifa</button>';
     h1.parentNode.insertBefore(bar, h1.nextSibling);
 
     // Sections
@@ -1322,16 +1715,20 @@ window._incRenderRegistros = function() {
     const facSec = document.createElement('div');
     facSec.id = 'facSec'; facSec.style.display = 'none';
 
+    const tarSec = document.createElement('div');
+    tarSec.id = 'tarSec'; tarSec.style.display = 'none';
+
     const wrap = document.querySelector('.wrap') || document.body;
     wrap.appendChild(incSec);
     wrap.appendChild(facSec);
+    wrap.appendChild(tarSec);
 
     const capEls = [];
     setTimeout(function(){
       const wrap2 = document.querySelector('.wrap');
       if (wrap2) {
         Array.from(wrap2.children).forEach(function(el) {
-          if (el.id !== 'incTabBar' && el.id !== 'incSec' && el.id !== 'facSec') capEls.push(el);
+          if (el.id !== 'incTabBar' && el.id !== 'incSec' && el.id !== 'facSec' && el.id !== 'tarSec') capEls.push(el);
         });
       }
 
@@ -1339,9 +1736,11 @@ window._incRenderRegistros = function() {
         document.getElementById('incTabCap').style.cssText = tab==='cap' ? TAB_S_ON : TAB_S_OFF;
         document.getElementById('incTabInc').style.cssText = tab==='inc' ? TAB_S_ON : TAB_S_OFF;
         document.getElementById('incTabFac').style.cssText = tab==='fac' ? TAB_S_ON : TAB_S_OFF;
+        document.getElementById('incTabTar').style.cssText = tab==='tar' ? TAB_S_ON : TAB_S_OFF;
         capEls.forEach(function(el){ el.style.display = tab==='cap' ? '' : 'none'; });
         document.getElementById('incSec').style.display = tab==='inc' ? 'block' : 'none';
         document.getElementById('facSec').style.display = tab==='fac' ? 'block' : 'none';
+        document.getElementById('tarSec').style.display = tab==='tar' ? 'block' : 'none';
       }
 
       document.getElementById('incTabCap').addEventListener('click', function() { showTab('cap'); });
@@ -1429,6 +1828,11 @@ window._incRenderRegistros = function() {
       document.getElementById('incTabFac').addEventListener('click', function() {
         showTab('fac');
         window._facRender();
+      });
+
+      document.getElementById('incTabTar').addEventListener('click', function() {
+        showTab('tar');
+        window._tarRender();
       });
     }, 300);
   }
