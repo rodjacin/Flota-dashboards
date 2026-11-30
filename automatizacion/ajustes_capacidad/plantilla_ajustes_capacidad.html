@@ -515,10 +515,8 @@ function renderIncentivos(coordFilter) {
     const vispera = esVispera(fecha);
     const refData = CAP25.D[ref] || {};
     
-    const rests = Object.entries(RM).filter(function([id, r]) {
-      if (coordFilter && r.o !== coordFilter) return false;
-      return true;
-    });
+    // Always use ALL restaurants to compute the global top 10; coordinator filter applied after
+    const rests = Object.entries(RM);
     
     const withPeso = rests.map(function([id, r]) {
       const d = refData[id];
@@ -546,11 +544,11 @@ function renderIncentivos(coordFilter) {
       const daysToFri=dw0===5?0:(dw0>5?dw0-5:dw0+2);
       incAcamRef=daysToFri===0?incDPrev:addD(incDPrev,-daysToFri);
     }
-    const top10 = [];
+    // Always build the global top 10 first (sin filtro de coordinador)
+    const top10all = [];
     const excluidos = [];
-    const topLimit = coordFilter ? Infinity : 10;
     for(const r of withPeso){
-      if(top10.length>=topLimit) break;
+      if(top10all.length>=10) break;
       if(!r.coord || r.coord==='' || r.coord==='—' || r.coord==='–'){
         excluidos.push({...r, acamSecs: null, sinCoord: true});
         continue;
@@ -568,8 +566,10 @@ function renderIncentivos(coordFilter) {
       const ajInc = acamOk ? (pctRef > 0.30 ? 2 : pctRef >= 0.12 ? 1 : 0) : 0;
       const capRec = (ridRef != null && ridRef > 0) ? ridRef + ajInc : null;
       const ajBloqueado = !acamOk && pctRef >= 0.12;
-      top10.push({...r, acamSecs: acamTurno, capRec, ajInc, ajBloqueado});
+      top10all.push({...r, acamSecs: acamTurno, capRec, ajInc, ajBloqueado});
     }
+    // If coordinator filter active: show only the top-10 entries that belong to that coordinator
+    const top10 = coordFilter ? top10all.filter(r => r.coord === coordFilter) : top10all;
     
     const dow = incDOW(fecha);
     const refDow = incDOW(ref);
