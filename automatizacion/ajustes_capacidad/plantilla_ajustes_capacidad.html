@@ -35,6 +35,7 @@
   .pv td.v{font-weight:650}
   .pv td.r1{background:#FFE8CC;color:#8A4B00} .pv td.r2{background:#F8C9A0;color:#7A2E00;font-weight:800}
   .pv td.ds{color:#3F4AA8;font-style:italic} .pv td.m1{text-decoration:underline dotted #3F4AA8;text-underline-offset:3px} .pv td.pj{background:#DDF3E6;color:#1F6B45;font-weight:800} .pv td.nd{color:#B8C4C2}
+td.cz{color:#B8C4C2;background:repeating-linear-gradient(135deg,#F4F4F4 0 4px,#FFF 4px 8px)}
   .pv tr.tot td{background:var(--aqua-l);font-weight:750;border-top:2px solid var(--aqua)} .pv tr.tot td.st,.pv tr.tot td.st2{background:var(--aqua-l)}
   .lg{display:flex;gap:14px;flex-wrap:wrap;align-items:center;font-size:11.5px;color:var(--mut);margin:0 2px 8px}
   .lg i{display:inline-block;width:22px;height:13px;border-radius:4px;vertical-align:-2px;margin-right:5px;border:1px solid var(--line)}
@@ -176,6 +177,8 @@ const kFE=docs.findIndex(d=>/<title>Festivos/.test(d));
 const FE=kFE>=0?grab(docs[kFE],'F'):null;
 const HOL={};
 // restaurantes que aún no tienen ficha en la pestaña Festivos: comunidad y municipio para sus festivos
+// días de la semana en que el restaurante no abre (0 = domingo … 6 = sábado)
+const CIERRE={'33322':[1,2,3,4]}, CIERRE_TXT={'33322':'lunes a jueves'};
 const FE_EXTRA={'33843':{c:'Andalucía',m:'La Carolina'},'34383':{c:'Comunitat Valenciana',m:'Xàbia'},'16611':{c:'Comunitat Valenciana',m:'València'},
   '14376':{c:'Comunitat Valenciana',m:'Sagunt'},'14813':{c:'Comunitat Valenciana',m:'Benidorm'}};
 const festivos=c=>{if(HOL[c])return HOL[c];const r=(FE&&FE.rest&&FE.rest[c])||FE_EXTRA[c];const s={};
@@ -249,6 +252,9 @@ FECHAS.forEach(f=>{const d25=sim(f), cargado=D25.has(d25);
           if(suelo!=null&&suelo>pk.rt){x['cap'+K]=Math.min(cb,suelo);x['cr'+K]='suelo';} else {x['cap'+K]=pk.rt;x['cr'+K]='proy';}
         } else {x['cap'+K]=cb;x['cr'+K]=pk?'base<=proy':'base';}}
     }
+    // restaurantes que no abren ciertos días de la semana (día real, aunque sea festivo): capacidad 0
+    { const wd=pd(f).getUTCDay(); if((CIERRE[c]||[]).includes(wd)){ x.cerr=true; for(const K of ['Al','Ce','Ln']){ if(x['cap'+K]!==undefined||K!=='Ln'){ x['cap'+K]=0; x['cr'+K]='cerrado'; } }
+      x.obs='Cerrado los '+CIERRE_TXT[c]+': capacidad 0'+(x.obs?' · '+x.obs:''); } }
     // riders de MushDrink que entregaron en el tramo el mismo día de la semana anterior (solo para la tabla)
     { const g=addD(f,-7); x.dPrev=g; if(ult&&g<=ult){ const T=tramosM1(c,g)||[0,0,0]; x.prevAl=T[0]; x.prevCe=T[1]; x.prevLn=T[2]; } else { x.prevAl=null; x.prevCe=null; x.prevLn=null; } }
     FILAS.push(x); });});
@@ -275,7 +281,7 @@ const detalle0=(x,t)=>{const K=KT[t];const cap=x['cap'+K];
     return `${x.n} · ${dow(x.f)} ${fdm(x.f)} · ${TN[t]}\nBase ${B}: ${dow(bd)} ${fdm(bd)}${bs?' (sustituto)':''}`+regla+`\nRiders base: ${x['r'+K]} · pedidos: ${x['p'+K]} · % >45 min: ${pct(x['q'+K])}\nCapacidad base (riders + ajuste +${x['a'+K]}): ${x['cb'+K]}`+
       (pk?`\nProyección media hora pico: ${pk}`+(x['cr'+K]==='proy'?` → es menor que la base + ajuste: se usa la proyección`+(x['su'+K]!=null?` (suelo M-1: ${x['su'+K]} riders, máximo de los días del mismo tipo)`:''):x['cr'+K]==='suelo'?` → es menor que la base + ajuste, pero no baja del suelo M-1: ${x['su'+K]} riders (máximo del tramo en ${x['suN'+K]} días del mismo tipo de M-1, ${dow(x['suD'+K])} ${fdm(x['suD'+K])})`:` → la base + ajuste es menor o igual: se queda la base`):`\nSin proyección del dashboard para esta fecha: se usa la base + ajuste`)+`\nCapacidad recomendada: ${cap}`+(x.obs?'\n'+x.obs:'');}
   return `${x.n} · ${dow(x.f)} ${fdm(x.f)} · ${TN[t]}\n${x.obs}`+(cap!=null?'\nCapacidad recomendada: '+cap:''); };
-const clase=(x,t)=>{const cap=x['cap'+KT[t]]; if(cap==null) return 'nd'; if(!BAS(x)) return 'v ds'; const m=blK(x,KT[t])==='M-1'?' m1':''; if(x['cr'+KT[t]]==='proy'||x['cr'+KT[t]]==='suelo') return 'v pj'+m; const a=x['a'+KT[t]]; return 'v'+(a===2?' r2':a===1?' r1':'')+m;};
+const clase=(x,t)=>{const cap=x['cap'+KT[t]]; if(x.cerr) return 'v cz'; if(cap==null) return 'nd'; if(!BAS(x)) return 'v ds'; const m=blK(x,KT[t])==='M-1'?' m1':''; if(x['cr'+KT[t]]==='proy'||x['cr'+KT[t]]==='suelo') return 'v pj'+m; const a=x['a'+KT[t]]; return 'v'+(a===2?' r2':a===1?' r1':'')+m;};
 let ULT=[];
 function filtra(){return FILAS.filter(x=>(!S.sem||x.w===S.sem)&&(!S.coord||x.o===S.coord)&&(!S.marca||x.b===S.marca)&&(!S.q||(x.c+' '+x.n).toLowerCase().includes(S.q)));}
 function pivote(L){const fechas=[...new Set(L.map(x=>x.f))].sort();const M=new Map();
@@ -339,8 +345,8 @@ function descargaExcel(){
   const P=pivote(L), PL=pivote(LNr);
   const fte=x=>x.src==='2025'?'2025 · día similar':x.src==='m1'?'M-1 · día similar'+(x.sust?' (sustituto)':''):x.src==='dash'?'Riders necesarios dashboard':x.src==='dashref'?'Riders necesarios dashboard (ref. '+fdm(x.ref)+')':x.src==='act'?'Riders actuales dashboard ('+fdm(x.ref)+')':'Sin datos';
   const s25=(x,k)=>BAS(x)?x[k]:null;
-  const est=(x,t)=>{if(!x)return 10;const K=KT[t];const cap=x['cap'+K];if(cap==null)return 10;if(!BAS(x))return 9;if(x['cr'+K]==='proy'||x['cr'+K]==='suelo')return 11;const a=x['a'+K];return a===2?8:a===1?7:10;};
-  const crit=(x,K)=>!BAS(x)?fte(x):x['cr'+K]==='proy'?'Proyección media hora pico (menor que '+blK(x,K)+' + ajuste)':x['cr'+K]==='suelo'?'Suelo M-1: máximo de riders del tramo en los días del mismo tipo de M-1 (la proyección pico era menor)':x['cr'+K]==='base<=proy'?blK(x,K)+' + ajuste (menor o igual que la proyección pico)':blK(x,K)+' + ajuste (sin proyección para la fecha)';
+  const est=(x,t)=>{if(!x)return 10;if(x.cerr)return 10;const K=KT[t];const cap=x['cap'+K];if(cap==null)return 10;if(!BAS(x))return 9;if(x['cr'+K]==='proy'||x['cr'+K]==='suelo')return 11;const a=x['a'+K];return a===2?8:a===1?7:10;};
+  const crit=(x,K)=>x.cerr?'Cerrado ese día (no abre los '+CIERRE_TXT[x.c]+')':!BAS(x)?fte(x):x['cr'+K]==='proy'?'Proyección media hora pico (menor que '+blK(x,K)+' + ajuste)':x['cr'+K]==='suelo'?'Suelo M-1: máximo de riders del tramo en los días del mismo tipo de M-1 (la proyección pico era menor)':x['cr'+K]==='base<=proy'?blK(x,K)+' + ajuste (menor o igual que la proyección pico)':blK(x,K)+' + ajuste (sin proyección para la fecha)';
   const piv=(t,P)=>[['Coordinador',r=>r.o,0,16],['Zona',r=>r.z,0,20],['Marca',r=>r.b,0,7],['Código',r=>r.c===''?null:+r.c,0,9],['Restaurante',r=>r.n,0,34]]
     .concat(P.fechas.map(f=>[dow(f).slice(0,3)+' '+f.slice(8,10)+'/'+f.slice(5,7),r=>{const x=r.d[f];return x?x['cap'+KT[t]]:null;},r=>est(r.d[f],t),9]));
   const totRow=(t,P)=>{const o={o:'Total',z:'',b:'',c:'',n:P.rest.length+' restaurantes',d:{}};P.fechas.forEach(f=>{const z={src:'2025',aAl:0,aCe:0,aLn:0};for(const K of ['Al','Ce','Ln'])z['cap'+K]=P.rest.reduce((s,r)=>s+((r.d[f]||{})['cap'+K]||0),0);o.d[f]=z;});return o;};
