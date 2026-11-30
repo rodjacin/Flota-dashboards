@@ -554,7 +554,8 @@ function renderIncentivos(coordFilter) {
         excluidos.push({...r, acamSecs: null, sinCoord: true});
         continue;
       }
-      const aT=acamTramo(r.id,incAcamRef);
+      const _acamFn = typeof acamTramo === 'function' ? acamTramo : (typeof window.parent.acamTramo === 'function' ? window.parent.acamTramo : null);
+      const aT = _acamFn ? _acamFn(r.id,incAcamRef) : {al:null,ce:null};
       const acamTurno = r.turno==='Almuerzo' ? aT.al : aT.ce;
       if(acamTurno!=null && acamTurno>720){
         excluidos.push({...r, acamSecs: acamTurno});
