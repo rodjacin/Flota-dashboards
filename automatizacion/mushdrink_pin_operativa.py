@@ -23,7 +23,7 @@ CSS = """
   #pinOv td.r{text-align:right;font-variant-numeric:tabular-nums}
 """
 
-JS = MARCA + r"""/*PIN_OPERATIVA_V2*/
+JS = MARCA + r"""/*PIN_OPERATIVA_V3*/
 const PIN_MAX=3600;   // más de 60 min se considera error de registro y no entra en la media
 // entradas: [rider, segundosPIN, nºpedido|null, Aceptado s|null, En camino s|null] (días antiguos: solo 2 campos)
 function pinList(code,dates){ const out=[]; for(const d of dates){ const x=((PINR.D||{})[d]||{})[code]; if(!x) continue;
@@ -32,6 +32,7 @@ function pinList(code,dates){ const out=[]; for(const d of dates){ const x=((PIN
   return out; }
 function pinHora(s){ if(s==null||!isFinite(s)) return '—'; const t=(s+7*3600)%86400; return String(Math.floor(t/3600)).padStart(2,'0')+':'+String(Math.floor(t%3600/60)).padStart(2,'0'); }
 function pinOk(list){ return list.filter(p=>p[1]!=null&&p[1]<=PIN_MAX); }
+function pinRider(i){ return ((PINR.R||[])[i]||('#'+i)).replace(/\s*mush?drink\s*$/i,'').replace(/\s*musdrink\s*$/i,''); }
 function pinMean(list){ const v=pinOk(list); return v.length?v.reduce((s,p)=>s+p[1],0)/v.length:null; }
 function pinMed(arr){ if(!arr.length) return null; const v=arr.slice().sort((a,b)=>a-b); const m=v.length>>1; return v.length%2?v[m]:(v[m-1]+v[m])/2; }
 function pinFmt(s){ if(s==null||!isFinite(s)) return '—'; s=Math.round(s); return Math.floor(s/60)+':'+String(s%60).padStart(2,'0'); }
@@ -40,6 +41,7 @@ function pinOpen(title,list){
   if(!ov){ov=document.createElement('div');ov.id='pinOv';ov.className='avhd-ov';
     ov.innerHTML='<div class="avhd-box"><div class="avhd-hd"><b id="pinT"></b><span id="pinS"></span><button id="pinX">Cerrar</button></div><div class="avhd-bd"><table><thead><tr><th class="l">Rider</th><th class="r">Pedidos</th><th class="r">PIN medio</th><th class="r">Mediana</th><th class="r">Máximo</th></tr></thead><tbody id="pinB"></tbody></table></div></div>';
     document.body.appendChild(ov);
+    ov.querySelector('.avhd-box').style.maxWidth='760px';
     ov.addEventListener('click',e=>{if(e.target===ov||e.target.id==='pinX')ov.classList.remove('on');});
     document.addEventListener('keydown',e=>{if(e.key==='Escape')ov.classList.remove('on');});}
   const ok=pinOk(list), fuera=list.length-ok.length;
@@ -50,18 +52,19 @@ function pinOpen(title,list){
   if(conDetalle.length){
     // grupos de stacking por rider: pedidos aceptados a <3 min del primero del grupo
     const byR={}; conDetalle.forEach(p=>{(byR[p[0]]||(byR[p[0]]=[])).push(p);});
-    const ult=new Map();   // pedido -> [En camino del último del grupo, tamaño del grupo]
+    const ult=new Map();   // pedido -> [En camino del último del grupo, tamaño del grupo, En camino (hora del PIN) del 1º del grupo]
     Object.values(byR).forEach(L=>{ L.sort((a,b)=>a[3]-b[3]); let g=[];
-      const cierra=()=>{ if(!g.length)return; const o=Math.max(...g.map(p=>p[4]||0)); g.forEach(p=>ult.set(p,[o,g.length])); g=[]; };
+      const cierra=()=>{ if(!g.length)return; const o=Math.max(...g.map(p=>p[4]||0)); const f=g[0][4]||null; g.forEach(p=>ult.set(p,[o,g.length,f])); g=[]; };
       L.forEach(p=>{ if(g.length&&p[3]-g[0][3]>=180) cierra(); g.push(p); }); cierra(); });
-    head.innerHTML='<th class="l">Rider</th><th class="l">Nº pedido</th><th class="r">PIN</th><th class="r">Hora del PIN</th><th class="r">En camino último stacking</th>';
+    head.innerHTML='<th class="l">Rider</th><th class="l">Nº pedido</th><th class="r">PIN</th><th class="r">Hora del PIN</th><th class="r">En camino último stacking</th><th class="r" title="Tiempo entre la hora del PIN del primer pedido del grupo de stacking y el En camino del último">PIN 1º → último</th>';
     const rows=[...conDetalle].sort((a,b)=>(a[4]||0)-(b[4]||0));
-    document.getElementById('pinB').innerHTML=rows.map(p=>{const u=ult.get(p)||[null,1];
-      return `<tr><td class="l">${(PINR.R||[])[p[0]]||('#'+p[0])}</td><td class="l">${p[2]??'—'}</td><td class="r"><b>${pinFmt(p[1])}</b></td><td class="r">${pinHora(p[4])}</td><td class="r">${u[1]>1?'<b>'+pinHora(u[0])+'</b> ('+u[1]+' ped.)':'—'}</td></tr>`;
-    }).join('')||'<tr><td class="l muted" colspan="5">Sin datos de PIN para este filtro.</td></tr>';
+    document.getElementById('pinB').innerHTML=rows.map(p=>{const u=ult.get(p)||[null,1,null];
+      const dl=(u[1]>1&&u[2]&&u[0]>=u[2])?pinFmt(u[0]-u[2]):null;
+      return `<tr><td class="l">${pinRider(p[0])}</td><td class="l">${p[2]??'—'}</td><td class="r"><b>${pinFmt(p[1])}</b></td><td class="r">${pinHora(p[4])}</td><td class="r">${u[1]>1?'<b>'+pinHora(u[0])+'</b> ('+u[1]+' ped.)':'—'}</td><td class="r">${dl?'<b>'+dl+'</b>':'—'}</td></tr>`;
+    }).join('')||'<tr><td class="l muted" colspan="6">Sin datos de PIN para este filtro.</td></tr>';
   } else {
     const by={}; for(const [r,s] of ok){ (by[r]||(by[r]=[])).push(s); }
-    const rows=Object.entries(by).map(([r,v])=>({r:(PINR.R||[])[r]||('#'+r),n:v.length,m:v.reduce((a,b)=>a+b,0)/v.length,md:pinMed(v),mx:Math.max(...v)})).sort((a,b)=>b.m-a.m);
+    const rows=Object.entries(by).map(([r,v])=>({r:pinRider(r),n:v.length,m:v.reduce((a,b)=>a+b,0)/v.length,md:pinMed(v),mx:Math.max(...v)})).sort((a,b)=>b.m-a.m);
     head.innerHTML='<th class="l">Rider</th><th class="r">Pedidos</th><th class="r">PIN medio</th><th class="r">Mediana</th><th class="r">Máximo</th>';
     document.getElementById('pinB').innerHTML=rows.length?rows.map(x=>`<tr><td class="l">${x.r}</td><td class="r">${x.n}</td><td class="r"><b>${pinFmt(x.m)}</b></td><td class="r">${pinFmt(x.md)}</td><td class="r">${pinFmt(x.mx)}</td></tr>`).join(''):'<tr><td class="l muted" colspan="5">Sin datos de PIN para este filtro.</td></tr>';
   }
@@ -99,7 +102,7 @@ def datos(docs):
 
 
 def parchea(doc, pinr):
-    if MARCA in doc and 'PIN_OPERATIVA_V2' not in doc:
+    if MARCA in doc and 'PIN_OPERATIVA_V3' not in doc:
         # migrar el JS antiguo al nuevo (pop-up por pedido con stacking)
         doc = re.sub(re.escape(MARCA) + r'.*?(?=/\*__AVHD__\*/)', lambda m: JS + '\n', doc, flags=re.S)
     if MARCA not in doc:
