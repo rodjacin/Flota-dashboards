@@ -1729,7 +1729,7 @@ window._incCheckCriterio = function(fecha, codigoTienda, tramo, minRiders) {
 
   var key = String(codigoTienda) + '|' + fecha;
   var slotData = AGG.data && AGG.data[key];
-  if (!slotData) return { ok: false, msg: 'Sin datos para ' + fecha + ' en esta tienda', ridersOk: 0 };
+  if (!slotData) return { ok: null, sinDatos: true, msg: 'Sin datos cargados todavía para ' + fecha + ' en esta tienda', ridersOk: 0 };
 
   // slotData is flat array: [riderId, slot, ...] with 3 values per entry (riderId, slot, something?)
   // Format from mushdrink_dia.py: dat[i] = riderIdx, dat[i+1] = slot, dat[i+2] = ??
@@ -1783,17 +1783,18 @@ window._incRegistrar = function() {
   var msgDiv = document.getElementById('incRegMsg');
   if (!msgDiv) return;
 
-  if (result.ok === null) {
+  if (result.ok === null && !result.sinDatos) {
     msgDiv.innerHTML = '<div style="padding:10px 12px;background:#fef9c3;border:1px solid #fbbf24;border-radius:8px;font-size:12.5px;color:#78350f">⚠️ ' + result.msg + '</div>';
     return;
   }
 
-  if (!result.ok) {
+  if (result.ok === false) {
     msgDiv.innerHTML = '<div style="padding:10px 12px;background:#fee2e2;border:1px solid #f87171;border-radius:8px;font-size:12.5px;color:#7f1d1d">' + result.msg + '</div>';
     return;
   }
 
-  // Criterion met — determine amount
+  // Criterio cumplido, o sin datos todavía (se registra como pendiente y se cruza al cargar el día)
+  var esPendiente = result.ok === null;
   var quincena = incQuincena(fechaVal);
   var esFestivo = !!({'2026-12-08':1,'2026-12-24':1,'2026-12-25':1,'2026-12-31':1,'2027-01-01':1,'2027-01-06':1}[fechaVal]);
   var esFinde = [0,6].indexOf(new Date(fechaVal + 'T12:00:00Z').getUTCDay()) >= 0;
@@ -1815,18 +1816,53 @@ window._incRegistrar = function() {
     riders: result.riders || [],
     cuantia: cuantia,
     quincena: quincena,
-    aprobado: true
+    aprobado: !esPendiente,
+    estado: esPendiente ? 'pendiente' : 'cumplido'
   };
 
   var arr = window._incGetRegistros();
   arr.push(registro);
   window._incSaveRegistros(arr);
 
-  msgDiv.innerHTML = '<div style="padding:10px 12px;background:#dcfce7;border:1px solid #4ade80;border-radius:8px;font-size:12.5px;color:#14532d">' +
-    result.msg + '<br><b>Registrado: ' + cuantia + '€</b> para la quincena ' + incQuincenaLabel(quincena) + '</div>';
+  if (esPendiente) {
+    msgDiv.innerHTML = '<div style="padding:10px 12px;background:#fef9c3;border:1px solid #fbbf24;border-radius:8px;font-size:12.5px;color:#78350f">⏳ ' +
+      'Registrado como <b>pendiente de datos</b> (' + cuantia + '€, quincena ' + incQuincenaLabel(quincena) + '). ' +
+      'Cuando se cargue el día en el panel, se cruzará con los datos reales para saber si se paga (automático al abrir esta pestaña, o con «Revalidar pendientes»).</div>';
+  } else {
+    msgDiv.innerHTML = '<div style="padding:10px 12px;background:#dcfce7;border:1px solid #4ade80;border-radius:8px;font-size:12.5px;color:#14532d">' +
+      result.msg + '<br><b>Registrado: ' + cuantia + '€</b> para la quincena ' + incQuincenaLabel(quincena) + '</div>';
+  }
 
+  window._incRenderRegistros();
   // Re-render incentivos table
   if (window._incRenderFn) window._incRenderFn(coordVal);
+};
+
+/* Estado efectivo de un registro (compatibilidad con registros antiguos sin campo estado) */
+window._incEstado = function(r) { return r.estado || (r.aprobado ? 'cumplido' : 'pendiente'); };
+
+/* Cruza los registros pendientes con los datos reales ya cargados en el panel */
+window._incRevalidar = function() {
+  var arr = window._incGetRegistros();
+  var rev = 0, cum = 0, no = 0;
+  arr.forEach(function(r) {
+    if (window._incEstado(r) !== 'pendiente') return;
+    var res = window._incCheckCriterio(r.fecha, r.tienda, r.tramo || 'Almuerzo', r.minRiders || 3);
+    if (res.ok === true) { r.estado = 'cumplido'; r.aprobado = true; r.ridersOk = res.ridersOk; r.riders = res.riders || []; rev++; cum++; }
+    else if (res.ok === false) { r.estado = 'no_cumplido'; r.aprobado = false; r.ridersOk = res.ridersOk; r.riders = res.riders || []; rev++; no++; }
+  });
+  if (rev) window._incSaveRegistros(arr);
+  return { rev: rev, cum: cum, no: no };
+};
+
+window._incRevalidarYRender = function() {
+  var res = window._incRevalidar();
+  window._incRenderRegistros();
+  var msgDiv = document.getElementById('incRegMsg');
+  if (msgDiv) {
+    msgDiv.innerHTML = '<div style="padding:10px 12px;background:#e0f2fe;border:1px solid #38bdf8;border-radius:8px;font-size:12.5px;color:#0c4a6e">🔄 Revalidación: ' +
+      (res.rev ? res.rev + ' registro(s) cruzados con datos reales · ✅ ' + res.cum + ' a pagar · ❌ ' + res.no + ' sin cumplir' : 'sin cambios (los pendientes siguen sin datos cargados)') + '</div>';
+  }
 };
 
 window._incEliminarRegistro = function(id) {
@@ -1837,9 +1873,13 @@ window._incEliminarRegistro = function(id) {
 
 window._incDownloadReporte = function(quincenaKey) {
   var arr = window._incGetRegistros().filter(function(r) { return !quincenaKey || r.quincena === quincenaKey; });
-  var rows = [['Quincena','Fecha','Coordinador','Tienda','Tramo','Riders mínimo','Riders reales','Riders nombres','Cuantía (€)']];
+  var rows = [['Quincena','Fecha','Coordinador','Tienda','Tramo','Riders mínimo','Riders reales','Riders nombres','Estado','Cuantía (€)','A pagar (€)']];
+  var EST_TXT = { cumplido: 'Cumplido — pagar', no_cumplido: 'No cumplido', pendiente: 'Pendiente de datos' };
   arr.forEach(function(r) {
-    rows.push([incQuincenaLabel(r.quincena), r.fecha, r.coord, r.tiendaNombre||r.tienda, r.tramo, r.minRiders, r.ridersOk, (r.riders||[]).join('; '), r.cuantia]);
+    var est = window._incEstado(r);
+    rows.push([incQuincenaLabel(r.quincena), r.fecha, r.coord, r.tiendaNombre||r.tienda, r.tramo, r.minRiders,
+               est==='pendiente' ? '' : r.ridersOk, (r.riders||[]).join('; '), EST_TXT[est]||est, r.cuantia,
+               est==='cumplido' ? r.cuantia : 0]);
   });
   var csv = rows.map(function(r){ return r.map(function(v){ var s=String(v||''); return s.includes(',') || s.includes('"') || s.includes('\n') ? '"'+s.replace(/"/g,'""')+'"' : s; }).join(','); }).join('\n');
   var blob = new Blob(['﻿'+csv], {type:'text/csv;charset=utf-8;'});
@@ -1854,6 +1894,7 @@ window._incRenderRegistros = function() {
   var container = document.getElementById('incRegistrosPanel');
   if (!container) return;
 
+  window._incRevalidar();   // cruce automático de pendientes con los datos ya cargados
   var arr = window._incGetRegistros();
 
   // Group by quincena
@@ -1866,27 +1907,42 @@ window._incRenderRegistros = function() {
     return;
   }
 
-  var html = '';
+  var EST_BADGE = {
+    cumplido:    '<span style="background:#dcfce7;color:#14532d;font-weight:650;font-size:11px;padding:1px 8px;border-radius:999px">✅ Pagar</span>',
+    no_cumplido: '<span style="background:#fee2e2;color:#7f1d1d;font-weight:650;font-size:11px;padding:1px 8px;border-radius:999px">❌ No cumplido</span>',
+    pendiente:   '<span style="background:#fef9c3;color:#78350f;font-weight:650;font-size:11px;padding:1px 8px;border-radius:999px">⏳ Pendiente</span>'
+  };
+
+  var nPend = arr.filter(function(r){ return window._incEstado(r) === 'pendiente'; }).length;
+  var html = '<div style="display:flex;align-items:center;gap:10px;margin:2px 0 12px">';
+  html += '<span style="font-size:11.5px;color:#78716c">Los pendientes se cruzan solos con los datos reales al cargar el día en el panel.</span>';
+  html += '<button onclick="window._incRevalidarYRender()" style="margin-left:auto;padding:3px 10px;border:1px solid #38bdf8;border-radius:6px;background:#fff;color:#0369a1;font-size:11.5px;font-weight:650;cursor:pointer;white-space:nowrap">🔄 Revalidar pendientes' + (nPend ? ' (' + nPend + ')' : '') + '</button></div>';
   qKeys.forEach(function(qk) {
     var items = byQ[qk];
-    var total = items.reduce(function(s, r) { return s + (r.cuantia || 0); }, 0);
+    var aPagar = items.reduce(function(s, r) { return s + (window._incEstado(r) === 'cumplido' ? (r.cuantia || 0) : 0); }, 0);
+    var pend = items.filter(function(r){ return window._incEstado(r) === 'pendiente'; }).length;
+    var noC = items.filter(function(r){ return window._incEstado(r) === 'no_cumplido'; }).length;
     html += '<div style="margin-bottom:16px">';
-    html += '<div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">';
+    html += '<div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;flex-wrap:wrap">';
     html += '<span style="font-size:13px;font-weight:700">📅 Quincena ' + incQuincenaLabel(qk) + '</span>';
-    html += '<span style="background:#E3F5F2;color:#0B6F66;font-weight:700;font-size:12.5px;padding:2px 10px;border-radius:999px">Total: ' + total + '€</span>';
+    html += '<span style="background:#E3F5F2;color:#0B6F66;font-weight:700;font-size:12.5px;padding:2px 10px;border-radius:999px">A pagar: ' + aPagar + '€</span>';
+    if (pend) html += '<span style="background:#fef9c3;color:#78350f;font-weight:650;font-size:11.5px;padding:2px 10px;border-radius:999px">⏳ ' + pend + ' pendiente' + (pend!==1?'s':'') + '</span>';
+    if (noC) html += '<span style="background:#fee2e2;color:#7f1d1d;font-weight:650;font-size:11.5px;padding:2px 10px;border-radius:999px">❌ ' + noC + ' sin cumplir</span>';
     html += '<button onclick="window._incDownloadReporte(' + "'" + qk + "'" + ')" style="margin-left:auto;padding:3px 10px;border:1px solid #14A394;border-radius:6px;background:#14A394;color:#fff;font-size:11.5px;font-weight:650;cursor:pointer">⤓ Reporte</button>';
     html += '</div>';
     html += '<div style="background:#fff;border:1px solid #DCE9E6;border-radius:10px;overflow:auto">';
     html += '<table style="border-collapse:collapse;width:100%;font-size:12px">';
-    html += '<thead><tr style="background:#F4F9F8"><th style="padding:7px 10px;text-align:left;color:#5E7471;font-size:10.5px;font-weight:650;text-transform:uppercase;border-bottom:1px solid #DCE9E6">Fecha</th><th style="padding:7px 10px;text-align:left;color:#5E7471;font-size:10.5px;font-weight:650;text-transform:uppercase;border-bottom:1px solid #DCE9E6">Coordinador</th><th style="padding:7px 10px;text-align:left;color:#5E7471;font-size:10.5px;font-weight:650;text-transform:uppercase;border-bottom:1px solid #DCE9E6">Tienda</th><th style="padding:7px 10px;text-align:center;color:#5E7471;font-size:10.5px;font-weight:650;text-transform:uppercase;border-bottom:1px solid #DCE9E6">Tramo</th><th style="padding:7px 10px;text-align:center;color:#5E7471;font-size:10.5px;font-weight:650;text-transform:uppercase;border-bottom:1px solid #DCE9E6">Riders</th><th style="padding:7px 10px;text-align:center;color:#5E7471;font-size:10.5px;font-weight:650;text-transform:uppercase;border-bottom:1px solid #DCE9E6">€</th><th style="padding:7px 10px;border-bottom:1px solid #DCE9E6"></th></tr></thead><tbody>';
+    html += '<thead><tr style="background:#F4F9F8"><th style="padding:7px 10px;text-align:left;color:#5E7471;font-size:10.5px;font-weight:650;text-transform:uppercase;border-bottom:1px solid #DCE9E6">Fecha</th><th style="padding:7px 10px;text-align:left;color:#5E7471;font-size:10.5px;font-weight:650;text-transform:uppercase;border-bottom:1px solid #DCE9E6">Coordinador</th><th style="padding:7px 10px;text-align:left;color:#5E7471;font-size:10.5px;font-weight:650;text-transform:uppercase;border-bottom:1px solid #DCE9E6">Tienda</th><th style="padding:7px 10px;text-align:center;color:#5E7471;font-size:10.5px;font-weight:650;text-transform:uppercase;border-bottom:1px solid #DCE9E6">Tramo</th><th style="padding:7px 10px;text-align:center;color:#5E7471;font-size:10.5px;font-weight:650;text-transform:uppercase;border-bottom:1px solid #DCE9E6">Riders</th><th style="padding:7px 10px;text-align:center;color:#5E7471;font-size:10.5px;font-weight:650;text-transform:uppercase;border-bottom:1px solid #DCE9E6">Estado</th><th style="padding:7px 10px;text-align:center;color:#5E7471;font-size:10.5px;font-weight:650;text-transform:uppercase;border-bottom:1px solid #DCE9E6">€</th><th style="padding:7px 10px;border-bottom:1px solid #DCE9E6"></th></tr></thead><tbody>';
     items.forEach(function(r, idx) {
+      var est = window._incEstado(r);
       html += '<tr style="background:' + (idx%2===0?'#fff':'#F9FCFB') + '">';
       html += '<td style="padding:5px 10px;border-bottom:1px solid #EEF4F3">' + r.fecha + '</td>';
       html += '<td style="padding:5px 10px;border-bottom:1px solid #EEF4F3">' + (r.coord||'—') + '</td>';
       html += '<td style="padding:5px 10px;border-bottom:1px solid #EEF4F3;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + (r.tiendaNombre||r.tienda).replace(/"/g,'') + '">' + (r.tiendaNombre||r.tienda) + '</td>';
       html += '<td style="padding:5px 10px;border-bottom:1px solid #EEF4F3;text-align:center">' + (r.tramo||'') + '</td>';
-      html += '<td style="padding:5px 10px;border-bottom:1px solid #EEF4F3;text-align:center;color:#5E7471">' + (r.ridersOk||0) + '/' + (r.minRiders||0) + '</td>';
-      html += '<td style="padding:5px 10px;border-bottom:1px solid #EEF4F3;text-align:center;font-weight:700;color:#0B6F66">' + (r.cuantia||0) + '€</td>';
+      html += '<td style="padding:5px 10px;border-bottom:1px solid #EEF4F3;text-align:center;color:#5E7471">' + (est==='pendiente' ? '—' : (r.ridersOk||0)) + '/' + (r.minRiders||0) + '</td>';
+      html += '<td style="padding:5px 10px;border-bottom:1px solid #EEF4F3;text-align:center">' + (EST_BADGE[est]||'') + '</td>';
+      html += '<td style="padding:5px 10px;border-bottom:1px solid #EEF4F3;text-align:center;font-weight:700;' + (est==='cumplido' ? 'color:#0B6F66' : 'color:#9ca3af;text-decoration:' + (est==='no_cumplido'?'line-through':'none')) + '">' + (r.cuantia||0) + '€</td>';
       html += '<td style="padding:5px 8px;border-bottom:1px solid #EEF4F3;text-align:center"><button onclick="window._incEliminarRegistro(' + r.id + ')" style="font-size:11px;padding:2px 7px;border:1px solid #DCE9E6;border-radius:5px;background:#fff;color:#b91c1c;cursor:pointer">✕</button></td>';
       html += '</tr>';
     });
