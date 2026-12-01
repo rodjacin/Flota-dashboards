@@ -26,7 +26,7 @@ jobs:
       - name: Descargar el repositorio
         uses: actions/checkout@v4
         with:
-          fetch-depth: 0          # historial (sin contenido antiguo) para fechar los horarios subidos
+          fetch-depth: 0
           filter: blob:none
 
       - name: Instalar Python
@@ -53,18 +53,38 @@ jobs:
           key: posiciones-${{ github.run_id }}
           restore-keys: posiciones-
 
+      - name: Actualizar dashboard MushDrink (Raw data del día anterior)
+        env:
+          KOMETA_EMAIL: ${{ secrets.KOMETA_EMAIL }}
+          KOMETA_PASSWORD: ${{ secrets.KOMETA_PASSWORD }}
+        run: |
+          set -euo pipefail
+          export TZ=Europe/Madrid
+          HORA=$(date +%H%M)
+          if [ "$HORA" -lt "0730" ]; then
+            DIA=$(date -d "2 days ago" +%Y-%m-%d)
+          else
+            DIA=$(date -d "yesterday" +%Y-%m-%d)
+          fi
+          echo "Descargando Raw data de MushDrink para el día operativo: $DIA (07:30 → 07:30+1)"
+          CSV_PATH="/tmp/raw_data_mushdrink_${DIA}.csv"
+          python3 automatizacion/kometa_raw_data.py "$DIA" --salida "$CSV_PATH" --desde 07:30
+          echo "CSV descargado: $(wc -l < "$CSV_PATH") líneas"
+          python3 automatizacion/mushdrink_dia.py "$DIA" --pedidos "$CSV_PATH" --html mushdrink/index.html
+          echo "Dashboard MushDrink actualizado para $DIA"
+
       - name: Generar dashboards
         env:
           GCP_JSON: ${{ secrets.GCP_JSON }}
           GLOVO_KEY: ${{ secrets.GLOVO_KEY }}
-          PEDIDOS_CLAVE: ${{ secrets.PEDIDOS_CLAVE || secrets.PEDIDO_CLAVE }}   # contraseña del buscador por pedido (pedidos_trazas.json cifrado)
+          PEDIDOS_CLAVE: ${{ secrets.PEDIDOS_CLAVE || secrets.PEDIDO_CLAVE }}
         run: bash automatizacion/ejecutar.sh
 
       - name: Publicar si hay datos nuevos
         run: |
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add sab gra-mad-nom-alc index.html .nojekyll
+          git add sab gra-mad-nom-alc mushdrink index.html .nojekyll
           if git diff --cached --quiet -I 'Actualizado'; then
             echo "Sin cambios en los datos. Nada que publicar."; exit 0
           fi
