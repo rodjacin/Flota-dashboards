@@ -670,38 +670,35 @@ window._incCopyWA = function() {
   var incSec = document.getElementById('incSec');
   var coordSel = document.getElementById('incCoordSel');
   var coordFilter = coordSel ? coordSel.value : '';
-  var mainDiv = incSec.children[0];
-  var dayDivs = Array.from(mainDiv.children).slice(1);
-  var lines = ['*📊 Incentivos y Metas · Ajustes de Capacidad*'];
+  var topDiv = document.getElementById('incTop10') || incSec;
+  var mainDiv = topDiv.children[0];
+  var dayDivs = mainDiv ? Array.from(mainDiv.children).slice(1) : [];
+  var lines = ['*📊 Incentivos*'];
   if (coordFilter) lines.push('_Coordinador: ' + coordFilter + '_');
   lines.push('');
   dayDivs.forEach(function(container) {
     var h3 = container.querySelector('h3');
-    var dateSpan = container.querySelector('span');
     var table = container.querySelector('table');
     if (!h3 || !table) return;
-    var dayTitle = h3.textContent.trim();
-    var refText = dateSpan ? dateSpan.textContent.trim() : '';
+    var dayTitle = h3.textContent.trim();                          // «W49 — Sábado 06/12/2026»
+    var fechaTxt = (dayTitle.split('—')[1] || dayTitle).trim();
     var rows = Array.from(table.querySelectorAll('tbody tr'));
-    if (!rows.length) return;
-    var filteredRows = coordFilter
-      ? rows.filter(function(r) { return Array.from(r.querySelectorAll('td')).some(function(c) { return c.textContent.trim() === coordFilter; }); })
-      : rows;
-    if (!filteredRows.length) return;
-    lines.push('*📅 ' + dayTitle + '*');
-    if (refText) lines.push('_(' + refText + ')_');
-    filteredRows.forEach(function(row) {
+    var out = [];
+    rows.forEach(function(row) {
       var cells = Array.from(row.querySelectorAll('td')).map(function(c) { return c.textContent.trim(); });
-      var rest = cells[1], coord = cells[2], almPed = cells[4], alm45 = cells[5], cenaPed = cells[6], cena45 = cells[7], ridersRec = cells[8], ridersRef = cells[9], dif = cells[10];
-      var line = '  • *' + rest + '*';
-      if (coord) line += '  (' + coord + ')';
-      if (almPed && almPed !== '—' && almPed !== '0') { line += '\n    🍽 Alm: ' + almPed + 'ped'; if (alm45 && alm45 !== '—') line += '  ' + alm45 + ' >45m'; }
-      if (cenaPed && cenaPed !== '—' && cenaPed !== '0') { line += '\n    🌙 Cena: ' + cenaPed + 'ped'; if (cena45 && cena45 !== '—') line += '  ' + cena45 + ' >45m'; }
-      if (ridersRec && ridersRec !== '—') { line += '\n    🏍 Rec: ' + ridersRec + '  Ref: ' + (ridersRef || ' —'); if (dif && dif !== '—' && dif !== '+0') line += '  Dif: *' + dif + '*'; }
-      lines.push(line);
+      if (cells.length < 9) return;                                // fila de excluidos
+      var rest = cells[1], coord = cells[2], turno = cells[3];
+      var riders = (cells[8].match(/\d+/) || [''])[0];
+      if (coordFilter && coord !== coordFilter) return;
+      if (!rest || !riders) return;
+      out.push('  • *' + rest + '* — ' + (turno === 'Almuerzo' ? '🍽 Almuerzo' : '🌙 Cena') + ' — 🏍 ' + riders + ' rider' + (riders === '1' ? '' : 's'));
     });
+    if (!out.length) return;
+    lines.push('*📅 ' + fechaTxt + '*');
+    lines.push.apply(lines, out);
     lines.push('');
   });
+  lines.push('_Nota: para que el incentivo aplique, cada rider requerido tiene que entregar un mínimo de 3 pedidos en el tramo._');
   var text = lines.join('\n');
   var copy = function() {
     var b = document.getElementById('bWaCopy');
