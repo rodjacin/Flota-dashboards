@@ -68,7 +68,7 @@ jobs:
           fi
           echo "Descargando Raw data de MushDrink para el día operativo: $DIA (07:30 → 07:30+1)"
           CSV_PATH="/tmp/raw_data_mushdrink_${DIA}.csv"
-          python3 automatizacion/kometa_raw_data.py "$DIA" --salida "$CSV_PATH" --desde 07:30
+          python3 automatizacion/kometa_raw_data.py "$DIA" --salida "$CSV_PATH" --desde 07:00
           echo "CSV descargado: $(wc -l < "$CSV_PATH") líneas"
           python3 automatizacion/mushdrink_dia.py "$DIA" --pedidos "$CSV_PATH" --html mushdrink/index.html
           echo "Dashboard MushDrink actualizado para $DIA"
