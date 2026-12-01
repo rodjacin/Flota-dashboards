@@ -288,6 +288,20 @@ def main():
         add_date(v['meta']['dates'])
         if WK not in v['meta']['weeks']: v['meta']['weeks'].append(WK)
         v['rows'] = [r for r in v['rows'] if r['date'] != D] + ROWS
+        # alta automática de restaurantes nuevos: nombre del export (sin el código delante);
+        # owner solo si la Zona del export coincide con un coordinador ya conocido
+        known = {int(r['code']) for r in v['restaurants']}
+        owners = {r.get('owner') for r in v['restaurants'] if r.get('owner')}
+        for c in codes:
+            if int(c) in known: continue
+            x = by[c].iloc[0]
+            nm = re.sub(r'^\s*\d+\s*', '', x.Tienda if isinstance(x.Tienda, str) else '').strip() or str(c)
+            z = x.get('Zona'); zona = z.strip() if isinstance(z, str) else ''
+            v['restaurants'].append({'code': int(c), 'name': nm, 'owner': zona if zona in owners else '',
+                                     'teo': 0, 'teoDays': [0] * 7, 'peak': 0, 'zona': ''})
+            NAME[int(c)] = nm
+            print(f'Restaurante nuevo dado de alta en DS: {c} · {nm}')
+        v['restaurants'].sort(key=lambda r: r['code'])
         return v
     setv(3, 'DS', f_ds)
     def f_avhd(v):
