@@ -793,32 +793,56 @@ window._facRender = function() {
     });
   }
 
-  // Collect dates from AVHD or PR
-  var allDates = [];
+  // ---- DÍAS NATURALES (00:00–23:59) por fecha de creación del pedido ----
+  // AVHD (Operativa restaurantes) tiene cada pedido entregado con su fecha-hora de creación (o[2]);
+  // STK (Agrupación de pedidos) da el rider de cada pedido por su nº de pedido. Así, la madrugada
+  // (00:00–06:59) cuenta en su día natural, no en el día operativo anterior.
+  var kStk = -1;
+  for (var i = 0; i < docs.length; i++) {
+    if (/(?:const|let|var)\s+STK\s*=\s*\{"riders"/.test(docs[i])) { kStk = i; break; }
+  }
+  var STK = kStk >= 0 ? grabFac(docs[kStk], 'STK') : null;
+
+  var byRestDate = {};    // {code: {fechaNatural: {orders, riders}}}
+  var natRiderDate = {};  // {code: {fechaNatural: {rider: pedidos}}}
+  var allRestCodes = {};
   var dateSet = {};
-  if (AVHD) { Object.keys(AVHD).forEach(function(d) { if (/^\d{4}-\d{2}-\d{2}$/.test(d) && !dateSet[d]) { dateSet[d]=1; allDates.push(d); } }); }
-  if (PR && PR.dates) { PR.dates.forEach(function(d) { if (!dateSet[d]) { dateSet[d]=1; allDates.push(d); } }); }
-  allDates.sort();
+  if (AVHD) {
+    var stkRiders = STK && STK.riders ? STK.riders : [];
+    Object.keys(AVHD).forEach(function(dOp) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dOp)) return;
+      var byC = AVHD[dOp];
+      Object.keys(byC).forEach(function(code) {
+        var idMap = {};
+        var sd = STK && STK.D && STK.D[dOp] && STK.D[dOp][code];
+        if (Array.isArray(sd)) for (var k = 0; k + 6 <= sd.length; k += 6) {
+          var rn = stkRiders[sd[k]]; if (rn && sd[k+4]) idMap[sd[k+4]] = rn;
+        }
+        byC[code].forEach(function(o) {
+          var nat = (o[2] || '').slice(0, 10);
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(nat)) return;
+          dateSet[nat] = 1; allRestCodes[code] = 1;
+          var rider = (o[0] != null && idMap[o[0]]) || '(sin rider)';
+          (natRiderDate[code] = natRiderDate[code] || {});
+          (natRiderDate[code][nat] = natRiderDate[code][nat] || {});
+          natRiderDate[code][nat][rider] = (natRiderDate[code][nat][rider] || 0) + 1;
+        });
+      });
+    });
+    Object.keys(natRiderDate).forEach(function(code) {
+      byRestDate[code] = {};
+      Object.keys(natRiderDate[code]).forEach(function(nat) {
+        var m = natRiderDate[code][nat], n = 0, nr = 0;
+        Object.keys(m).forEach(function(r) { n += m[r]; if (r !== '(sin rider)') nr++; });
+        byRestDate[code][nat] = { orders: n, riders: nr };
+      });
+    });
+  }
+  var allDates = Object.keys(dateSet).sort();
 
   if (!allDates.length) {
     sec.innerHTML = '<p style="color:#78716c;padding:16px">📭 Aún no hay datos de pedidos cargados en el panel. Estarán disponibles mañana tras la actualización diaria.</p>';
     return;
-  }
-
-  // Build delivery count per restaurant per date from PR (total orders)
-  // PR.R[date][code] = [totalOrders, uniqueRiders, cenaOrders, cenaRiders, ...slots]
-  var byRestDate = {}; // {code: {date: {orders, riders}}}
-  var allRestCodes = {};
-  if (PR && PR.R) {
-    Object.keys(PR.R).forEach(function(date) {
-      Object.keys(PR.R[date]).forEach(function(code) {
-        var v = PR.R[date][code];
-        var orders = v[0] || 0, riders = v[1] || 0;
-        if (!byRestDate[code]) byRestDate[code] = {};
-        byRestDate[code][date] = { orders: orders, riders: riders };
-        allRestCodes[code] = 1;
-      });
-    });
   }
 
   // Collect all coordinator names
@@ -842,27 +866,24 @@ window._facRender = function() {
   var qKeys = Object.keys(quincenas).sort();
 
   // Render filter bar + table
-  var selQ = document.getElementById('facSelQ') ? document.getElementById('facSelQ').value : (qKeys[qKeys.length-1] || '');
+  // por defecto, la quincena del último día COMPLETO (el último día natural suele ser solo la madrugada del día operativo en curso)
+  var defQ = qKeys[qKeys.length-1] || '';
+  if (allDates.length >= 2) {
+    var qUlt = quincenas[defQ];
+    if (qUlt && qUlt.dates.length === 1 && qUlt.dates[0] === allDates[allDates.length-1] && qKeys.length >= 2) defQ = qKeys[qKeys.length-2];
+  }
+  var selQ = document.getElementById('facSelQ') ? document.getElementById('facSelQ').value : defQ;
   var selCoord = document.getElementById('facSelCoord') ? document.getElementById('facSelCoord').value : '';
   var selSearch = document.getElementById('facSearch') ? document.getElementById('facSearch').value : '';
 
-  // Build rider-per-restaurant index for search (from AGG)
-  var riderNames = AGG && AGG.riders ? AGG.riders : [];
-  // ridersByRest[code] = Set of rider names that have delivered there (across all dates in data)
+  // Índice restaurante → riders (para el buscador), desde el desglose por día natural
   var ridersByRest = {};
-  if (AGG && AGG.data) {
-    Object.keys(AGG.data).forEach(function(key) {
-      var parts = key.split('|'); var code = parts[0];
-      var slotData = AGG.data[key];
-      if (!ridersByRest[code]) ridersByRest[code] = {};
-      if (Array.isArray(slotData)) {
-        for (var i = 0; i < slotData.length; i += 3) {
-          var rn = riderNames[slotData[i]];
-          if (rn) ridersByRest[code][rn.toLowerCase()] = 1;
-        }
-      }
+  Object.keys(natRiderDate).forEach(function(code) {
+    ridersByRest[code] = {};
+    Object.keys(natRiderDate[code]).forEach(function(d) {
+      Object.keys(natRiderDate[code][d]).forEach(function(rn) { ridersByRest[code][rn.toLowerCase()] = 1; });
     });
-  }
+  });
 
   var html = '<div style="padding:12px 16px">';
   html += '<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px">';
@@ -931,7 +952,7 @@ window._facRender = function() {
       });
     });
     html += '<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:12px">';
-    html += '<div style="background:#fff;border:1px solid #DCE9E6;border-radius:12px;padding:10px 12px"><div style="font-size:10.5px;font-weight:650;color:#5E7471;text-transform:uppercase;letter-spacing:.3px">Total pedidos</div><div style="font-size:22px;font-weight:750;margin-top:2px">' + totalOrders.toLocaleString('es') + '</div><div style="font-size:11.5px;color:#5E7471">' + (quincenas[selQ]||{label:''}).label + '</div></div>';
+    html += '<div style="background:#fff;border:1px solid #DCE9E6;border-radius:12px;padding:10px 12px"><div style="font-size:10.5px;font-weight:650;color:#5E7471;text-transform:uppercase;letter-spacing:.3px">Total pedidos</div><div style="font-size:22px;font-weight:750;margin-top:2px">' + totalOrders.toLocaleString('es') + '</div><div style="font-size:11.5px;color:#5E7471">' + (quincenas[selQ]||{label:''}).label + ' · días naturales, creación 00:00–23:59</div></div>';
     html += '<div style="background:#fff;border:1px solid #DCE9E6;border-radius:12px;padding:10px 12px"><div style="font-size:10.5px;font-weight:650;color:#5E7471;text-transform:uppercase;letter-spacing:.3px">Restaurantes</div><div id="facKpiRest" style="font-size:22px;font-weight:750;margin-top:2px">' + totalRest + '</div><div style="font-size:11.5px;color:#5E7471">' + (selCoord || 'todos los coordinadores') + '</div></div>';
     html += '<div style="background:#fff;border:1px solid #DCE9E6;border-radius:12px;padding:10px 12px"><div style="font-size:10.5px;font-weight:650;color:#5E7471;text-transform:uppercase;letter-spacing:.3px">Días con datos</div><div style="font-size:22px;font-weight:750;margin-top:2px">' + qDates.length + '</div><div style="font-size:11.5px;color:#5E7471">de ' + qDates[0] + ' a ' + qDates[qDates.length-1] + '</div></div>';
     html += '</div>';
@@ -951,23 +972,13 @@ window._facRender = function() {
     html += '<th style="position:sticky;top:0;z-index:1;background:#F4F9F8;color:#5E7471;font-size:10.5px;font-weight:650;text-transform:uppercase;letter-spacing:.3px;padding:9px 10px;border-bottom:1px solid #DCE9E6;text-align:center;white-space:nowrap">Total</th>';
     html += '</tr></thead><tbody>';
 
-    // Build per-restaurant per-date rider counts from AGG
-    var riderNamesArr = AGG && AGG.riders ? AGG.riders : [];
+    // Desglose por rider y día natural (del cruce AVHD × STK), limitado a la quincena elegida
     var restRiderDate = {}; // {code: {date: {riderName: orderCount}}}
-    if (AGG && AGG.data) {
-      Object.keys(AGG.data).forEach(function(key) {
-        var parts = key.split('|'); var code = parts[0]; var date = parts[1];
-        if (!qDates || qDates.indexOf(date) < 0) return;
-        var slotData = AGG.data[key];
-        if (!Array.isArray(slotData)) return;
-        if (!restRiderDate[code]) restRiderDate[code] = {};
-        if (!restRiderDate[code][date]) restRiderDate[code][date] = {};
-        for (var i = 0; i < slotData.length; i += 3) {
-          var rn = riderNamesArr[slotData[i]];
-          if (rn) restRiderDate[code][date][rn] = (restRiderDate[code][date][rn] || 0) + slotData[i+2];
-        }
+    Object.keys(natRiderDate).forEach(function(code) {
+      qDates.forEach(function(d) {
+        if (natRiderDate[code][d]) { (restRiderDate[code] = restRiderDate[code] || {})[d] = natRiderDate[code][d]; }
       });
-    }
+    });
 
     restCodes.forEach(function(c, idx) {
       var rowTotal = 0;
@@ -1114,39 +1125,16 @@ window._facDownload = function() {
     });
   });
 
-  // Generate SpreadsheetML XML (opens natively in Excel)
-  function cellStr(v) { return '<Cell><Data ss:Type="String">' + xe(v) + '</Data></Cell>'; }
-  function cellNum(v) { return '<Cell><Data ss:Type="Number">' + Number(v) + '</Data></Cell>'; }
+  // CSV con BOM y separador ';' — abre directo en Excel sin avisos de formato
+  var rows = [['Fecha','Restaurante','Coordinador','Rider','Nº Pedidos']].concat(dataRows);
+  var csv = rows.map(function(r) {
+    return r.map(function(v) { var s = String(v == null ? '' : v); return /[;"\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }).join(';');
+  }).join('\r\n');
 
-  var hdrStyle = ' ss:StyleID="hdr"';
-  var xml = '<?xml version="1.0" encoding="UTF-8"?>\n' +
-    '<?mso-application progid="Excel.Sheet"?>\n' +
-    '<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"\n' +
-    '  xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"\n' +
-    '  xmlns:x="urn:schemas-microsoft-com:office:excel">\n' +
-    '<Styles>\n' +
-    '  <Style ss:ID="hdr"><Font ss:Bold="1"/><Interior ss:Color="#E3F5F2" ss:Pattern="Solid"/></Style>\n' +
-    '</Styles>\n' +
-    '<Worksheet ss:Name="Facturación">\n<Table>\n' +
-    '<Column ss:Width="90"/><Column ss:Width="180"/><Column ss:Width="130"/><Column ss:Width="160"/><Column ss:Width="80"/>\n' +
-    '<Row>' +
-    '<Cell' + hdrStyle + '><Data ss:Type="String">Fecha</Data></Cell>' +
-    '<Cell' + hdrStyle + '><Data ss:Type="String">Restaurante</Data></Cell>' +
-    '<Cell' + hdrStyle + '><Data ss:Type="String">Coordinador</Data></Cell>' +
-    '<Cell' + hdrStyle + '><Data ss:Type="String">Rider</Data></Cell>' +
-    '<Cell' + hdrStyle + '><Data ss:Type="String">Nº Pedidos</Data></Cell>' +
-    '</Row>\n';
-
-  dataRows.forEach(function(r) {
-    xml += '<Row>' + cellStr(r[0]) + cellStr(r[1]) + cellStr(r[2]) + cellStr(r[3]) + cellNum(r[4]) + '</Row>\n';
-  });
-
-  xml += '</Table>\n</Worksheet>\n</Workbook>';
-
-  var blob = new Blob([xml], { type: 'application/vnd.ms-excel;charset=utf-8;' });
+  var blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8;' });
   var url = URL.createObjectURL(blob);
   var a = document.createElement('a');
-  a.href = url; a.download = 'facturacion_' + (st.selQ||'') + (st.selCoord?'_'+st.selCoord:'') + '.xlsx';
+  a.href = url; a.download = 'facturacion_' + (st.selQ||'') + (st.selCoord?'_'+st.selCoord:'') + '.csv';
   document.body.appendChild(a); a.click();
   setTimeout(function(){ document.body.removeChild(a); URL.revokeObjectURL(url); }, 1000);
 };
@@ -1660,7 +1648,7 @@ window._tarDownload = function() {
   var url = URL.createObjectURL(blob);
   var a = document.createElement('a');
   a.href = url;
-  a.download = 'tarifa_' + (st.selQ || '') + (st.selCoord ? '_' + st.selCoord : '') + '.xlsx';
+  a.download = 'tarifa_' + (st.selQ || '') + (st.selCoord ? '_' + st.selCoord : '') + '.xls';   // SpreadsheetML: como .xls Excel lo abre (con .xlsx lo rechaza)
   document.body.appendChild(a); a.click();
   setTimeout(function() { document.body.removeChild(a); URL.revokeObjectURL(url); }, 1000);
 };
