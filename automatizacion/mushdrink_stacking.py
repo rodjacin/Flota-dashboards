@@ -72,13 +72,17 @@ def pin_set(docs, D, w, k=15):
     ms = re.search(r'const STK\s*=\s*', d); stk, es = json.JSONDecoder().raw_decode(d[ms.end():])
     RI = {r: i for i, r in enumerate(stk['riders'])}
     x = w[w.Repartidor.notna() & w.T_Comprob.notna() & w.T_Acept.notna()]   # solo pedidos que pasaron por Aceptado
+    t0 = pd.Timestamp(D) + pd.Timedelta(hours=7)
     out = {}
     for c, y in x.groupby('rc'):
         L = []
         for _, o in y.iterrows():
             r = o.Repartidor
             if r not in RI: RI[r] = len(stk['riders']); stk['riders'].append(r)
-            L += [RI[r], int(round(o.T_Comprob * 60))]
+            # v2 (5 campos): rider, segundos de PIN, nº de pedido, Aceptado y En camino (s desde las 07:00)
+            acc = o.t_cre + pd.to_timedelta(o.pac, unit='s')
+            L += [RI[r], int(round(o.T_Comprob * 60)), int(o.id) if pd.notna(o.id) else 0,
+                  int((acc - t0).total_seconds()), int((o.t_ong - t0).total_seconds()) if pd.notna(o.t_ong) else 0]
         out[str(int(c))] = L
     d = d[:ms.end()] + J(stk) + d[ms.end() + es:]
     m = re.search(r'const PIN\s*=\s*', d)
@@ -87,6 +91,7 @@ def pin_set(docs, D, w, k=15):
     else:
         v, e = {"dates": [], "D": {}}, None
     v['D'][D] = out
+    v.setdefault('F', {})[D] = 5          # formato v2: 5 campos por pedido (los días antiguos, sin F, son de 2)
     if D not in v['dates']: v['dates'].append(D); v['dates'].sort()
     if m:
         d = d[:m.end()] + J(v) + d[m.end() + e:]
@@ -94,7 +99,7 @@ def pin_set(docs, D, w, k=15):
         a = d.index('const AGR')
         d = d[:a] + 'const PIN = ' + J(v) + ';\n' + d[a:]
     docs[k] = d
-    return sum(len(L) // 2 for L in out.values())
+    return sum(len(L) // 5 for L in out.values())
 
 
 if __name__ == '__main__':

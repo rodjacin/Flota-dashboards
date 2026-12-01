@@ -23,9 +23,14 @@ CSS = """
   #pinOv td.r{text-align:right;font-variant-numeric:tabular-nums}
 """
 
-JS = MARCA + r"""
+JS = MARCA + r"""/*PIN_OPERATIVA_V2*/
 const PIN_MAX=3600;   // más de 60 min se considera error de registro y no entra en la media
-function pinList(code,dates){ const out=[]; for(const d of dates){ const x=((PINR.D||{})[d]||{})[code]; if(x) for(let i=0;i<x.length;i+=2) out.push([x[i],x[i+1]]); } return out; }
+// entradas: [rider, segundosPIN, nºpedido|null, Aceptado s|null, En camino s|null] (días antiguos: solo 2 campos)
+function pinList(code,dates){ const out=[]; for(const d of dates){ const x=((PINR.D||{})[d]||{})[code]; if(!x) continue;
+  const st=((PINR.F||{})[d]===5)?5:2;
+  for(let i=0;i+st<=x.length;i+=st) out.push(st===5?[x[i],x[i+1],x[i+2]||null,x[i+3],x[i+4]]:[x[i],x[i+1],null,null,null]); }
+  return out; }
+function pinHora(s){ if(s==null||!isFinite(s)) return '—'; const t=(s+7*3600)%86400; return String(Math.floor(t/3600)).padStart(2,'0')+':'+String(Math.floor(t%3600/60)).padStart(2,'0'); }
 function pinOk(list){ return list.filter(p=>p[1]!=null&&p[1]<=PIN_MAX); }
 function pinMean(list){ const v=pinOk(list); return v.length?v.reduce((s,p)=>s+p[1],0)/v.length:null; }
 function pinMed(arr){ if(!arr.length) return null; const v=arr.slice().sort((a,b)=>a-b); const m=v.length>>1; return v.length%2?v[m]:(v[m-1]+v[m])/2; }
@@ -37,12 +42,29 @@ function pinOpen(title,list){
     document.body.appendChild(ov);
     ov.addEventListener('click',e=>{if(e.target===ov||e.target.id==='pinX')ov.classList.remove('on');});
     document.addEventListener('keydown',e=>{if(e.key==='Escape')ov.classList.remove('on');});}
-  const ok=pinOk(list), fuera=list.length-ok.length, by={};
-  for(const [r,s] of ok){ (by[r]||(by[r]=[])).push(s); }
-  const rows=Object.entries(by).map(([r,v])=>({r:(PINR.R||[])[r]||('#'+r),n:v.length,m:v.reduce((a,b)=>a+b,0)/v.length,md:pinMed(v),mx:Math.max(...v)})).sort((a,b)=>b.m-a.m);
+  const ok=pinOk(list), fuera=list.length-ok.length;
+  const conDetalle=ok.filter(p=>p[2]!=null&&p[3]!=null);
   document.getElementById('pinT').textContent=title;
-  document.getElementById('pinS').textContent=ok.length+' pedidos · '+rows.length+' riders · media '+pinFmt(pinMean(list))+' · mediana '+pinFmt(pinMed(ok.map(p=>p[1])))+(fuera?' · '+fuera+' fuera de la media (>60 min)':'');
-  document.getElementById('pinB').innerHTML=rows.length?rows.map(x=>`<tr><td class="l">${x.r}</td><td class="r">${x.n}</td><td class="r"><b>${pinFmt(x.m)}</b></td><td class="r">${pinFmt(x.md)}</td><td class="r">${pinFmt(x.mx)}</td></tr>`).join(''):'<tr><td class="l muted" colspan="5">Sin datos de PIN para este filtro.</td></tr>';
+  document.getElementById('pinS').textContent=ok.length+' pedidos · media '+pinFmt(pinMean(list))+' · mediana '+pinFmt(pinMed(ok.map(p=>p[1])))+(fuera?' · '+fuera+' fuera de la media (>60 min)':'');
+  const head=document.querySelector('#pinOv thead tr');
+  if(conDetalle.length){
+    // grupos de stacking por rider: pedidos aceptados a <3 min del primero del grupo
+    const byR={}; conDetalle.forEach(p=>{(byR[p[0]]||(byR[p[0]]=[])).push(p);});
+    const ult=new Map();   // pedido -> [En camino del último del grupo, tamaño del grupo]
+    Object.values(byR).forEach(L=>{ L.sort((a,b)=>a[3]-b[3]); let g=[];
+      const cierra=()=>{ if(!g.length)return; const o=Math.max(...g.map(p=>p[4]||0)); g.forEach(p=>ult.set(p,[o,g.length])); g=[]; };
+      L.forEach(p=>{ if(g.length&&p[3]-g[0][3]>=180) cierra(); g.push(p); }); cierra(); });
+    head.innerHTML='<th class="l">Rider</th><th class="l">Nº pedido</th><th class="r">PIN</th><th class="r">Hora del PIN</th><th class="r">En camino último stacking</th>';
+    const rows=[...conDetalle].sort((a,b)=>(a[4]||0)-(b[4]||0));
+    document.getElementById('pinB').innerHTML=rows.map(p=>{const u=ult.get(p)||[null,1];
+      return `<tr><td class="l">${(PINR.R||[])[p[0]]||('#'+p[0])}</td><td class="l">${p[2]??'—'}</td><td class="r"><b>${pinFmt(p[1])}</b></td><td class="r">${pinHora(p[4])}</td><td class="r">${u[1]>1?'<b>'+pinHora(u[0])+'</b> ('+u[1]+' ped.)':'—'}</td></tr>`;
+    }).join('')||'<tr><td class="l muted" colspan="5">Sin datos de PIN para este filtro.</td></tr>';
+  } else {
+    const by={}; for(const [r,s] of ok){ (by[r]||(by[r]=[])).push(s); }
+    const rows=Object.entries(by).map(([r,v])=>({r:(PINR.R||[])[r]||('#'+r),n:v.length,m:v.reduce((a,b)=>a+b,0)/v.length,md:pinMed(v),mx:Math.max(...v)})).sort((a,b)=>b.m-a.m);
+    head.innerHTML='<th class="l">Rider</th><th class="r">Pedidos</th><th class="r">PIN medio</th><th class="r">Mediana</th><th class="r">Máximo</th>';
+    document.getElementById('pinB').innerHTML=rows.length?rows.map(x=>`<tr><td class="l">${x.r}</td><td class="r">${x.n}</td><td class="r"><b>${pinFmt(x.m)}</b></td><td class="r">${pinFmt(x.md)}</td><td class="r">${pinFmt(x.mx)}</td></tr>`).join(''):'<tr><td class="l muted" colspan="5">Sin datos de PIN para este filtro.</td></tr>';
+  }
   ov.classList.add('on');
 }
 """
@@ -73,10 +95,13 @@ def datos(docs):
         m = re.search(r'(?:const|let|var)\s+' + name + r'\s*=\s*', d)
         return json.JSONDecoder().raw_decode(d[m.end():])[0] if m else None
     stk, pin = get('STK') or {'riders': []}, get('PIN') or {'dates': [], 'D': {}}
-    return {'R': stk['riders'], 'dates': pin['dates'], 'D': pin['D']}
+    return {'R': stk['riders'], 'dates': pin['dates'], 'D': pin['D'], 'F': pin.get('F', {})}
 
 
 def parchea(doc, pinr):
+    if MARCA in doc and 'PIN_OPERATIVA_V2' not in doc:
+        # migrar el JS antiguo al nuevo (pop-up por pedido con stacking)
+        doc = re.sub(re.escape(MARCA) + r'.*?(?=/\*__AVHD__\*/)', lambda m: JS + '\n', doc, flags=re.S)
     if MARCA not in doc:
         for ancla, txt, pos in PARCHES:
             if doc.count(ancla) != 1:
@@ -101,7 +126,7 @@ def main():
     docs[3], nuevo = parchea(docs[3], pinr)
     body = "[" + ",\n".join(json.dumps(x, ensure_ascii=False).replace("</", "<\\/") for x in docs) + "]"
     open(p, 'w', encoding='utf-8').write(h[:i0] + body + h[i0 + e0:])
-    n = sum(len(L) // 2 for d in pinr['D'].values() for L in d.values())
+    n = sum(len(L) // (5 if (pinr.get('F') or {}).get(f) == 5 else 2) for f, d in pinr['D'].items() for L in d.values())
     print(f"mushdrink_pin_operativa: {'columna añadida · ' if nuevo else ''}{n} pedidos con PIN en {len(pinr['dates'])} días "
           f"({', '.join(x[8:10] + '/' + x[5:7] for x in pinr['dates'])})")
 

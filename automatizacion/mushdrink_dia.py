@@ -101,6 +101,8 @@ def lee_raw_data(path):
                         'T_Camino': num('T. EN CAMINO'), 'T_Llegó': num('T. EN CLIENTE'), 'T_Entreg': num('T. TOTAL')})
     out['t_cre'] = pd.to_datetime(df['FECHA CREACIÓN'].str.extract(r'(\d\d/\d\d/\d{4} \d\d:\d\d:\d\d)')[0], format='%d/%m/%Y %H:%M:%S')
     out['t_sol'] = pd.to_datetime(df['FECHA DE SOLICITUD'] + ' ' + df['HORA DE SOLICITUD'], format='%d/%m/%Y %H:%M:%S', errors='coerce')
+    if 'T. COMPROBACIÓN DE RECOGIDA' in df.columns:
+        out['T_Comprob'] = num('T. COMPROBACIÓN DE RECOGIDA')
     out['code'] = out.Tienda.str.split().str[0].astype(int)
     out['rc'] = out.code.replace(ALIAS)
     out['id'] = pd.to_numeric(out['Cód.Pedido'], errors='coerce')

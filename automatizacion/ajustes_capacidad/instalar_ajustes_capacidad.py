@@ -57,6 +57,68 @@ def sin_cupo(AV, AGG):
             if idx: out.setdefault(D, {})[c] = idx
     return out
 
+def ajustar_operativa(docs, root):
+    """Operativa restaurantes:
+    - «Rep. únicos pico» pasa a ser el nº de repartidores que entregaron MÁS de 3 pedidos de 20:00 a 23:00
+      (hora de entrega; datos por pedido de STK, días con stacking guardado).
+    - «Moteros teóricos» pasa a ser el mayor nº de riders necesarios proyectados en las medias horas de
+      20:00 a 23:00 (columna Riders de proyeccion_pedidos.csv), en las fechas con proyección cargada.
+    - El pop-up de «Aviso desde HD» muestra el nº de cada pedido."""
+    kO = next((n for n, d in enumerate(docs) if re.search(r'(?:const|let|var)\s+AVHD\s*=', d)), None)
+    kS = next((n for n, d in enumerate(docs) if re.search(r'(?:const|let|var)\s+STK\s*=\s*\{"riders"', d)), None)
+    if kO is None:
+        print('Aviso: falta AVHD; no se ajusta Operativa restaurantes.'); return
+    d = docs[kO]
+    reps = [
+        ('<th class="l">Fecha y hora confirmado</th><th class="l">Fecha y hora solicitado</th><th>Aviso desde HD</th>',
+         '<th class="l">Nº pedido</th><th class="l">Fecha y hora confirmado</th><th class="l">Fecha y hora solicitado</th><th>Aviso desde HD</th>'),
+        ("return `<tr><td class=\"l\">${f(o[1])}</td><td class=\"l\">${f(o[2])}</td>",
+         "return `<tr><td class=\"l\">${o[0]??'—'}</td><td class=\"l\">${f(o[1])}</td><td class=\"l\">${f(o[2])}</td>"),
+        ("tip:'Moteros teóricos del simulador en la media hora pico'",
+         "tip:'Mayor nº de riders necesarios proyectados en las medias horas de 20:00 a 23:00 (proyección de pedidos); en días sin proyección, moteros del simulador'"),
+        ("tip:'Repartidores distintos activos en la hora pico (media diaria)'",
+         "tip:'Nº de repartidores que entregaron más de 3 pedidos de 20:00 a 23:00 (media de los días del filtro)'"),
+    ]
+    for a, b in reps:
+        if b in d: continue
+        if a in d: d = d.replace(a, b)
+        else: print('Aviso (Operativa):', a[:60], 'no encontrado')
+    # --- recálculo de realPeak (riders con >3 entregas 20–23 h) desde STK ---
+    nR = nT = 0
+    stkMap = {}
+    if kS is not None:
+        STK = _grab(docs[kS], 'STK')[0]
+        for D, byC in (STK.get('D') or {}).items():
+            for c, L in byC.items():
+                cnt = {}
+                for k in range(0, len(L) - 5, 6):
+                    dl = L[k + 5]
+                    if 46800 <= dl < 57600:
+                        cnt[L[k]] = cnt.get(L[k], 0) + 1
+                stkMap[(str(c), D)] = sum(1 for v in cnt.values() if v > 3)
+    # --- recálculo de teoDate (máx. Riders proyectados 20:00–22:30) desde el CSV de proyección ---
+    proyMap = {}
+    pcsv = os.path.join(root, 'proyeccion_pedidos.csv')
+    if os.path.isfile(pcsv):
+        import csv as _csv
+        with open(pcsv, encoding='utf-8-sig') as fh:
+            for row in _csv.DictReader(fh):
+                if (row.get('Hora') or '') < '20:00' or (row.get('Hora') or '') > '22:30': continue
+                try: r = int(float(row.get('Riders') or 0))
+                except ValueError: continue
+                key = (str(row['ID']), row['Fecha'])
+                if r > proyMap.get(key, -1): proyMap[key] = r
+    DS, s0, e0 = _grab(d, 'DS')
+    for r in DS.get('rows', []):
+        key = (str(r.get('code')), r.get('date'))
+        if key in stkMap and r.get('realPeak') != stkMap[key]: r['realPeak'] = stkMap[key]; nR += 1
+        if key in proyMap and r.get('teoDate') != proyMap[key]: r['teoDate'] = proyMap[key]; nT += 1
+    d = d[:s0] + json.dumps(DS, ensure_ascii=False, separators=(',', ':')) + d[e0:]
+    docs[kO] = d
+    print(f'Operativa ajustada: realPeak recalculado en {nR} filas (riders >3 entregas 20–23 h) · '
+          f'teoDate en {nT} filas (máx. riders proyectados 20–23 h).')
+
+
 def ajustar_aviso(docs):
     kO = next((n for n, d in enumerate(docs) if re.search(r'(?:const|let|var)\s+AVHD\s*=', d)), None)
     kA = next((n for n, d in enumerate(docs) if re.search(r'(?:const|let|var)\s+AGG\s*=', d)), None)
@@ -200,6 +262,7 @@ def main():
     i2 = out.index('const DOCS=') + len('const DOCS=')
     docs3, e2 = json.JSONDecoder().raw_decode(out[i2:])
     antes = list(docs3)
+    ajustar_operativa(docs3, os.path.dirname(path))
     ajustar_aviso(docs3)
     if docs3 != antes:
         out = out[:i2] + json.dumps(docs3, ensure_ascii=False).replace('</', '<\\/') + out[i2 + e2:]
