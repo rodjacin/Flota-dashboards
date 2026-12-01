@@ -805,6 +805,7 @@ window._facRender = function() {
 
   var byRestDate = {};    // {code: {fechaNatural: {orders, riders}}}
   var natRiderDate = {};  // {code: {fechaNatural: {rider: pedidos}}}
+  var natRaw = {};        // {code: {fechaNatural: [[hora, nºpedido, rider], …]}}
   var allRestCodes = {};
   var dateSet = {};
   if (AVHD) {
@@ -826,6 +827,8 @@ window._facRender = function() {
           (natRiderDate[code] = natRiderDate[code] || {});
           (natRiderDate[code][nat] = natRiderDate[code][nat] || {});
           natRiderDate[code][nat][rider] = (natRiderDate[code][nat][rider] || 0) + 1;
+          (natRaw[code] = natRaw[code] || {});
+          (natRaw[code][nat] = natRaw[code][nat] || []).push([(o[2] || '').slice(11, 19), o[0] != null ? o[0] : '', rider]);
         });
       });
     });
@@ -1041,7 +1044,7 @@ window._facRender = function() {
   sec.innerHTML = html;
 
   // Store state for download + search
-  window._facState = { quincenas: quincenas, selQ: selQ, selCoord: selCoord, selSearch: selSearch, byRestDate: byRestDate, RNAMES: RNAMES, RCOORD: RCOORD, AVHD: AVHD, AGG: AGG, ridersByRest: ridersByRest };
+  window._facState = { quincenas: quincenas, selQ: selQ, selCoord: selCoord, selSearch: selSearch, byRestDate: byRestDate, RNAMES: RNAMES, RCOORD: RCOORD, ridersByRest: ridersByRest, natRiderDate: natRiderDate, natRaw: natRaw };
 };
 
 /* Fast in-place search filter — no full re-render */
@@ -1099,42 +1102,59 @@ window._facDownload = function() {
     return qDates.some(function(d) { return st.byRestDate[c][d] && st.byRestDate[c][d].orders > 0; });
   }).sort(function(a,b){ return (st.RNAMES[a]||a).localeCompare(st.RNAMES[b]||b,'es'); });
 
-  // Per-rider per-date per-restaurant counts (from _facRestRiderDate built during render)
-  var restRiderDate = window._facRestRiderDate || {};
+  function xe(s) { return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+  var cS = function(v, st2) { return '<Cell' + (st2 ? ' ss:StyleID="' + st2 + '"' : '') + '><Data ss:Type="String">' + xe(v) + '</Data></Cell>'; };
+  var cN = function(v, st2) { return v ? '<Cell' + (st2 ? ' ss:StyleID="' + st2 + '"' : '') + '><Data ss:Type="Number">' + Number(v) + '</Data></Cell>' : '<Cell' + (st2 ? ' ss:StyleID="' + st2 + '"' : '') + '/>'; };
+  var dLab = function(d) { return d.slice(8,10) + '/' + d.slice(5,7); };
 
-  // Helper to escape XML characters
-  function xe(s) { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+  // ---- Hoja 1 · Resumen: matriz restaurante → riders × fechas ----
+  var xml = '<?xml version="1.0" encoding="UTF-8"?>\n<?mso-application progid="Excel.Sheet"?>\n' +
+    '<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">\n' +
+    '<Styles>' +
+    '<Style ss:ID="hdr"><Font ss:Bold="1" ss:Color="#FFFFFF"/><Interior ss:Color="#00857A" ss:Pattern="Solid"/></Style>' +
+    '<Style ss:ID="rest"><Font ss:Bold="1"/></Style>' +
+    '<Style ss:ID="tot"><Font ss:Bold="1" ss:Color="#0B5C55"/><Interior ss:Color="#DFF0EC" ss:Pattern="Solid"/></Style>' +
+    '<Style ss:ID="rid"><Font ss:Color="#4A6B66"/><Interior ss:Color="#EFF7F5" ss:Pattern="Solid"/></Style>' +
+    '<Style ss:ID="ridt"><Font ss:Bold="1" ss:Color="#0B5C55"/><Interior ss:Color="#EFF7F5" ss:Pattern="Solid"/></Style>' +
+    '</Styles>\n<Worksheet ss:Name="Resumen">\n<Table>\n' +
+    '<Column ss:Width="190"/><Column ss:Width="95"/>' + qDates.map(function(){ return '<Column ss:Width="40"/>'; }).join('') + '<Column ss:Width="55"/>\n';
+  xml += '<Row>' + cS('RESTAURANTE','hdr') + cS('COORDINADOR','hdr') + qDates.map(function(d){ return cS(dLab(d),'hdr'); }).join('') + cS('TOTAL','hdr') + '</Row>\n';
 
-  // Build data rows: one row per rider per restaurant per date
-  // Columns: Fecha | Restaurante | Coordinador | Rider | Nº Pedidos
-  var dataRows = [];
   restCodes.forEach(function(c) {
-    qDates.forEach(function(d) {
-      var v = st.byRestDate[c] && st.byRestDate[c][d];
-      if (!v || !v.orders) return;
-      var riderDate = restRiderDate[c] && restRiderDate[c][d];
-      if (riderDate && Object.keys(riderDate).length > 0) {
-        Object.keys(riderDate).sort().forEach(function(rn) {
-          var cnt = riderDate[rn];
-          if (cnt > 0) dataRows.push([d, st.RNAMES[c]||c, st.RCOORD[c]||'', rn, cnt]);
-        });
-      } else {
-        // Fallback: no rider breakdown available
-        dataRows.push([d, st.RNAMES[c]||c, st.RCOORD[c]||'', '(sin desglose)', v.orders]);
-      }
+    var tot = 0;
+    var cells = qDates.map(function(d) { var n = st.byRestDate[c][d] ? st.byRestDate[c][d].orders : 0; tot += n; return cN(n,'rest'); }).join('');
+    xml += '<Row>' + cS(st.RNAMES[c]||c,'rest') + cS(st.RCOORD[c]||'—','rest') + cells + cN(tot,'tot') + '</Row>\n';
+    var riders = {};
+    qDates.forEach(function(d) { var m = st.natRiderDate[c] && st.natRiderDate[c][d]; if (m) Object.keys(m).forEach(function(r){ riders[r]=1; }); });
+    Object.keys(riders).sort().forEach(function(rn) {
+      var rt = 0;
+      var rc = qDates.map(function(d) { var n = st.natRiderDate[c] && st.natRiderDate[c][d] && st.natRiderDate[c][d][rn] || 0; rt += n; return cN(n,'rid'); }).join('');
+      xml += '<Row>' + cS('   ↳ ' + rn,'rid') + cS('','rid') + rc + cN(rt,'ridt') + '</Row>\n';
     });
   });
+  xml += '</Table>\n</Worksheet>\n';
 
-  // CSV con BOM y separador ';' — abre directo en Excel sin avisos de formato
-  var rows = [['Fecha','Restaurante','Coordinador','Rider','Nº Pedidos']].concat(dataRows);
-  var csv = rows.map(function(r) {
-    return r.map(function(v) { var s = String(v == null ? '' : v); return /[;"\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }).join(';');
-  }).join('\r\n');
+  // ---- Hoja 2 · Raw data: un pedido por fila ----
+  xml += '<Worksheet ss:Name="Raw data">\n<Table>\n' +
+    '<Column ss:Width="70"/><Column ss:Width="60"/><Column ss:Width="85"/><Column ss:Width="190"/><Column ss:Width="95"/><Column ss:Width="140"/>\n' +
+    '<Row>' + ['Fecha','Hora','Nº pedido','Restaurante','Coordinador','Rider'].map(function(x){ return cS(x,'hdr'); }).join('') + '</Row>\n';
+  var raw = [];
+  restCodes.forEach(function(c) {
+    qDates.forEach(function(d) {
+      var L = st.natRaw[c] && st.natRaw[c][d];
+      if (L) L.forEach(function(o) { raw.push([d, o[0], o[1], st.RNAMES[c]||c, st.RCOORD[c]||'—', o[2]]); });
+    });
+  });
+  raw.sort(function(a,b){ return a[0]===b[0] ? (a[1]<b[1]?-1:a[1]>b[1]?1:0) : (a[0]<b[0]?-1:1); });
+  raw.forEach(function(r) {
+    xml += '<Row>' + cS(dLab(r[0]) + '/' + r[0].slice(0,4)) + cS(r[1]) + (r[2] ? cN(r[2]) : cS('—')) + cS(r[3]) + cS(r[4]) + cS(r[5]) + '</Row>\n';
+  });
+  xml += '</Table>\n</Worksheet>\n</Workbook>';
 
-  var blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8;' });
+  var blob = new Blob([xml], { type: 'application/vnd.ms-excel;charset=utf-8;' });
   var url = URL.createObjectURL(blob);
   var a = document.createElement('a');
-  a.href = url; a.download = 'facturacion_' + (st.selQ||'') + (st.selCoord?'_'+st.selCoord:'') + '.csv';
+  a.href = url; a.download = 'facturacion_' + (st.selQ||'') + (st.selCoord?'_'+st.selCoord:'') + '.xls';   // SpreadsheetML: como .xls Excel lo abre
   document.body.appendChild(a); a.click();
   setTimeout(function(){ document.body.removeChild(a); URL.revokeObjectURL(url); }, 1000);
 };
