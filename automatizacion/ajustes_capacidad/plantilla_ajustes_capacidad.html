@@ -1491,6 +1491,8 @@ window._tarDownload = function() {
     ['70% Empleados', 0.10, 0.02,  0.08, 0.01,  'Tarifa 2'],
     ['60% Empleados', 0.11, 0.025, 0.09, 0.02,  'Tarifa 1']
   ];
+  // color por umbral: verde = cumple Tarifa 3, naranja = Tarifa 2, rojo = resto (como las reglas del informe)
+  function buck(v, g, am, bold) { var s = v <= g + 1e-9 ? 'G' : v <= am + 1e-9 ? 'A' : 'R'; return (bold ? 't' : 'p') + s; }
   function tarifaDe(s) {
     var p45vd = s.pedVD ? s.flag45VD/s.pedVD : 0, p60vd = s.pedVD ? s.flag60VD/s.pedVD : 0;
     var p45lj = s.pedLJ ? s.flag45LJ/s.pedLJ : 0, p60lj = s.pedLJ ? s.flag60LJ/s.pedLJ : 0;
@@ -1517,15 +1519,17 @@ window._tarDownload = function() {
       x += '<Row>' + cell(nm) + cell(s.pedLJ||0,null,null,null,1) + cell(s.flag45LJ||0,null,null,null,1) + cell(s.flag60LJ||0,null,null,null,1) +
            cell(s.pedVD||0,null,null,null,1) + cell(s.flag45VD||0,null,null,null,1) + cell(s.flag60VD||0,null,null,null,1) +
            cell(nm,null,9) +
-           cell(s.pedLJ?s.flag45LJ/s.pedLJ:0,'pct',null,null,1) + cell(s.pedLJ?s.flag60LJ/s.pedLJ:0,'pct',null,null,1) +
-           cell(s.pedVD?s.flag45VD/s.pedVD:0,'pct',null,null,1) + cell(s.pedVD?s.flag60VD/s.pedVD:0,'pct',null,null,1) +
+           (function(){ var a45=s.pedLJ?s.flag45LJ/s.pedLJ:0, a60=s.pedLJ?s.flag60LJ/s.pedLJ:0, v45=s.pedVD?s.flag45VD/s.pedVD:0, v60=s.pedVD?s.flag60VD/s.pedVD:0;
+             return cell(a45,buck(a45,0.08,0.10),null,null,1) + cell(a60,buck(a60,0.01,0.02),null,null,1) +
+                    cell(v45,buck(v45,0.06,0.08),null,null,1) + cell(v60,buck(v60,0.00,0.01),null,null,1); })() +
            cell(tarifaDe(s)) + '</Row>\n';
     });
     x += '<Row>' + cell('Grand Total','tot') + cell(T.pedLJ,'tot',null,null,1) + cell(T.flag45LJ,'tot',null,null,1) + cell(T.flag60LJ,'tot',null,null,1) +
          cell(T.pedVD,'tot',null,null,1) + cell(T.flag45VD,'tot',null,null,1) + cell(T.flag60VD,'tot',null,null,1) +
          cell('Grand Total','tot',9) +
-         cell(T.pedLJ?T.flag45LJ/T.pedLJ:0,'ptot',null,null,1) + cell(T.pedLJ?T.flag60LJ/T.pedLJ:0,'ptot',null,null,1) +
-         cell(T.pedVD?T.flag45VD/T.pedVD:0,'ptot',null,null,1) + cell(T.pedVD?T.flag60VD/T.pedVD:0,'ptot',null,null,1) + cell('','tot') + '</Row>\n';
+         (function(){ var a45=T.pedLJ?T.flag45LJ/T.pedLJ:0, a60=T.pedLJ?T.flag60LJ/T.pedLJ:0, v45=T.pedVD?T.flag45VD/T.pedVD:0, v60=T.pedVD?T.flag60VD/T.pedVD:0;
+           return cell(a45,buck(a45,0.08,0.10,1),null,null,1) + cell(a60,buck(a60,0.01,0.02,1),null,null,1) +
+                  cell(v45,buck(v45,0.06,0.08,1),null,null,1) + cell(v60,buck(v60,0.00,0.01,1),null,null,1); })() + cell('','tot') + '</Row>\n';
     x += '<Row/>\n';
     UMB.forEach(function(u) {
       x += '<Row>' + cell(u[0],'leg',9) + cell(u[1],'pctu',null,null,1) + cell(u[2],'pctu',null,null,1) +
@@ -1544,8 +1548,12 @@ window._tarDownload = function() {
     '<Style ss:ID="hdr"><Font ss:Bold="1" ss:Color="#FFFFFF"/><Interior ss:Color="#00857A" ss:Pattern="Solid"/><Alignment ss:Horizontal="Center"/></Style>' +
     '<Style ss:ID="hdr2"><Font ss:Bold="1"/><Interior ss:Color="#DFF0EC" ss:Pattern="Solid"/></Style>' +
     '<Style ss:ID="tot"><Font ss:Bold="1"/><Interior ss:Color="#E3F5F2" ss:Pattern="Solid"/></Style>' +
-    '<Style ss:ID="pct"><NumberFormat ss:Format="0.0%"/></Style>' +
-    '<Style ss:ID="ptot"><Font ss:Bold="1"/><Interior ss:Color="#E3F5F2" ss:Pattern="Solid"/><NumberFormat ss:Format="0.0%"/></Style>' +
+    '<Style ss:ID="pG"><NumberFormat ss:Format="0.00%"/><Interior ss:Color="#E2EFDA" ss:Pattern="Solid"/></Style>' +
+    '<Style ss:ID="pA"><NumberFormat ss:Format="0.00%"/><Interior ss:Color="#FBE5D6" ss:Pattern="Solid"/></Style>' +
+    '<Style ss:ID="pR"><NumberFormat ss:Format="0.00%"/><Interior ss:Color="#F9C7C7" ss:Pattern="Solid"/></Style>' +
+    '<Style ss:ID="tG"><Font ss:Bold="1"/><NumberFormat ss:Format="0.00%"/><Interior ss:Color="#E2EFDA" ss:Pattern="Solid"/></Style>' +
+    '<Style ss:ID="tA"><Font ss:Bold="1"/><NumberFormat ss:Format="0.00%"/><Interior ss:Color="#FBE5D6" ss:Pattern="Solid"/></Style>' +
+    '<Style ss:ID="tR"><Font ss:Bold="1"/><NumberFormat ss:Format="0.00%"/><Interior ss:Color="#F9C7C7" ss:Pattern="Solid"/></Style>' +
     '<Style ss:ID="pctu"><NumberFormat ss:Format="0.00%"/><Interior ss:Color="#FEF9C3" ss:Pattern="Solid"/></Style>' +
     '<Style ss:ID="leg"><Font ss:Bold="1"/><Interior ss:Color="#FEF9C3" ss:Pattern="Solid"/></Style>' +
     '</Styles>\n' +
