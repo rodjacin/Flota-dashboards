@@ -652,8 +652,11 @@ function renderIncentivos(coordFilter) {
   });
   
   html += '</div>';
-  sec.innerHTML = html;
-  
+  /* no se usa sec.innerHTML directamente: borraría el formulario de registro (incRegForm) */
+  var top10 = document.getElementById('incTop10');
+  if (!top10) { top10 = document.createElement('div'); top10.id = 'incTop10'; sec.appendChild(top10); }
+  top10.innerHTML = html;
+
   const sel = sec.querySelector('#incCoordSel');
   if (sel) {
     sel.addEventListener('change', function() {
@@ -1740,22 +1743,23 @@ window._incCheckCriterio = function(fecha, codigoTienda, tramo, minRiders) {
     for (var i = 0; i < slotData.length; i += 3) {
       var rIdx = slotData[i];
       var slot = slotData[i + 1];
-      // AGG uses adjusted slots: k = k+96 if k<28 (past midnight)
-      // For daytime tramos, slot values should be direct
+      var nPed = slotData[i + 2] || 0;
       // Normalize: slots < 28 are post-midnight (00:00–07:00), adjust to 96+
       var normSlot = slot < 28 ? slot + 96 : slot;
       if (normSlot >= tramoSlots[0] && normSlot <= tramoSlots[1]) {
-        if (riderNames[rIdx]) ridersInTramo[riderNames[rIdx]] = 1;
+        if (riderNames[rIdx]) ridersInTramo[riderNames[rIdx]] = (ridersInTramo[riderNames[rIdx]] || 0) + nPed;
       }
     }
   }
 
-  var ridersCount = Object.keys(ridersInTramo).length;
+  // solo cuentan los riders que entregaron >=3 pedidos en el tramo
+  var okRiders = Object.keys(ridersInTramo).filter(function(r) { return ridersInTramo[r] >= 3; }).sort();
+  var ridersCount = okRiders.length;
   var ok = ridersCount >= minRiders;
   return {
     ok: ok,
     ridersOk: ridersCount,
-    riders: Object.keys(ridersInTramo).sort(),
+    riders: okRiders,
     msg: (ok ? '✅ Criterio cumplido' : '❌ No cumplido') + ': ' + ridersCount + ' rider' + (ridersCount !== 1 ? 's' : '') + ' entregaron ≥3 pedidos en el tramo de ' + tramo + ' el ' + fecha + ' (mínimo requerido: ' + minRiders + ')'
   };
 };
@@ -2005,9 +2009,10 @@ window._incRenderRegistros = function() {
           formHtml += '<div style="display:flex;flex-direction:column;gap:3px"><span style="font-size:10.5px;font-weight:650;color:#5E7471;text-transform:uppercase;letter-spacing:.3px">Tramo</span>';
           formHtml += '<select id="incRegTramo" style="font:inherit;padding:5px 8px;border:1px solid #DCE9E6;border-radius:8px;background:#fff"><option value="Almuerzo">🍽 Almuerzo (13-16h)</option><option value="Cena">🌙 Cena (20-23h)</option></select></div>';
 
-          // Riders mínimo
-          formHtml += '<div style="display:flex;flex-direction:column;gap:3px"><span style="font-size:10.5px;font-weight:650;color:#5E7471;text-transform:uppercase;letter-spacing:.3px">Riders mín. ≥3 ped.</span>';
-          formHtml += '<input type="number" id="incRegMinRiders" min="1" max="20" value="3" style="font:inherit;padding:5px 8px;border:1px solid #DCE9E6;border-radius:8px;background:#fff;width:70px"></div>';
+          // Riders requeridos (RIDERS REC. de la pestaña), cada uno con ≥3 pedidos en el tramo
+          formHtml += '<div style="display:flex;flex-direction:column;gap:3px"><span style="font-size:10.5px;font-weight:650;color:#5E7471;text-transform:uppercase;letter-spacing:.3px">Riders req. (REC.) · ≥3 ped./rider</span>';
+          formHtml += '<input type="number" id="incRegMinRiders" min="1" max="20" value="3" style="font:inherit;padding:5px 8px;border:1px solid #DCE9E6;border-radius:8px;background:#fff;width:70px">';
+          formHtml += '<span id="incRegRecHint" style="font-size:10px;color:#78716c"></span></div>';
 
           // Button
           formHtml += '<div style="display:flex;flex-direction:column;gap:3px"><span style="font-size:10.5px;font-weight:650;color:#5E7471;text-transform:uppercase;letter-spacing:.3px">&nbsp;</span>';
@@ -2022,6 +2027,30 @@ window._incRenderRegistros = function() {
 
           sec.insertAdjacentHTML('afterbegin', formHtml);
           window._incRenderRegistros();
+
+          // Riders requeridos = RIDERS REC. (capacidad recomendada) de esa tienda, fecha y tramo
+          var incSyncMinRiders = function() {
+            try {
+              var cod = (document.getElementById('incRegTienda') || {}).value || '';
+              var fch = (document.getElementById('incRegFecha') || {}).value || '';
+              var trm = (document.getElementById('incRegTramo') || {}).value || 'Almuerzo';
+              var hint = document.getElementById('incRegRecHint');
+              if (!cod || !fch || typeof FILAS === 'undefined') { if (hint) hint.textContent = ''; return; }
+              var fila = null;
+              for (var i = 0; i < FILAS.length; i++) { if (String(FILAS[i].c) === String(cod) && FILAS[i].f === fch) { fila = FILAS[i]; break; } }
+              var inp = document.getElementById('incRegMinRiders');
+              if (fila) {
+                var cap = trm === 'Almuerzo' ? fila.capAl : fila.capCe;
+                if (cap != null && inp) inp.value = cap;
+                if (hint) hint.textContent = cap != null ? 'RIDERS REC. ' + fch.slice(8,10) + '/' + fch.slice(5,7) + ': ' + cap : 'Sin RIDERS REC. para esa fecha';
+              } else if (hint) { hint.textContent = 'Sin RIDERS REC. (fecha fuera de dic–ene)'; }
+            } catch(e) {}
+          };
+          ['incRegTienda','incRegFecha','incRegTramo'].forEach(function(id) {
+            var el = document.getElementById(id);
+            if (el) el.addEventListener('change', incSyncMinRiders);
+          });
+          incSyncMinRiders();
         }
         if (window._incRenderFn) {
           try { window._incRenderFn(''); } catch(e) { console.error(e); }
