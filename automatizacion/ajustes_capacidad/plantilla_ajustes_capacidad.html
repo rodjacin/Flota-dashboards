@@ -1120,6 +1120,10 @@ window._facDownload = function() {
     '<Column ss:Width="190"/><Column ss:Width="95"/>' + qDates.map(function(){ return '<Column ss:Width="40"/>'; }).join('') + '<Column ss:Width="55"/>\n';
   xml += '<Row>' + cS('RESTAURANTE','hdr') + cS('COORDINADOR','hdr') + qDates.map(function(d){ return cS(dLab(d),'hdr'); }).join('') + cS('TOTAL','hdr') + '</Row>\n';
 
+  // total de pedidos entregados de cada día (sobre los restaurantes del filtro)
+  var dTot = qDates.map(function(d) { var n = 0; restCodes.forEach(function(c) { n += st.byRestDate[c][d] ? st.byRestDate[c][d].orders : 0; }); return n; });
+  xml += '<Row>' + cS('TOTAL DÍA','tot') + cS('','tot') + dTot.map(function(n) { return cN(n,'tot'); }).join('') + cN(dTot.reduce(function(a,b){ return a+b; }, 0),'tot') + '</Row>\n';
+
   restCodes.forEach(function(c) {
     var tot = 0;
     var cells = qDates.map(function(d) { var n = st.byRestDate[c][d] ? st.byRestDate[c][d].orders : 0; tot += n; return cN(n,'rest'); }).join('');
