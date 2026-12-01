@@ -19,7 +19,8 @@ NOMBRE = 'Ajustes de Capacidad'
 # Aviso desde HD «con cupo libre»: los pedidos con aviso > 6 min confirmados cuando NO había cupo
 # libre de riders en la tienda (pedidos en curso >= riders trabajando ±30 min, mismo criterio que
 # «Evolución del negocio») no cuentan en el aviso medio de «Operativa restaurantes» ni en el aviso
-# HD por franja de «Proyección vs mes anterior».
+# HD por franja de «Proyección vs mes anterior». El recuento de la columna (n/N sobre los pedidos
+# >45 min) cuenta solo los pedidos con aviso > 6 min CON cupo libre de riders.
 AV_UMB = 360        # 6 min
 OCUP = 28 * 60      # un pedido ocupa la flota 28 min desde que se crea
 def _grab(doc, name):
@@ -77,6 +78,10 @@ def ajustar_aviso(docs):
         ("function avhdMean(list){ if(!list.length) return null; let s=0; for(const o of list) s+=o[3]; return s/list.length/60; }",
          "function avhdMean(list){ let s=0,n=0; for(const o of list){ if(o.sc) continue; s+=o[3]; n++; } return n?s/n/60:null; }"),
         ("if(o[3]>600) k++;", "if(o[3]>600&&!o.sc) k++;"),
+        # el recuento de la columna pasa de >10 min a >6 min, siempre solo con cupo libre de riders
+        ("if(o[3]>600&&!o.sc) k++;", "if(o[3]>360&&!o.sc) k++;"),
+        ("tuvieron Aviso desde HD >10 min (", "tuvieron Aviso desde HD >6 min ("),
+        ("${m>10?'hi':''}", "${m>6?'hi':''}"),
         ("' pedidos · media '+avhdFmt(avhdMean(L));",
          "' pedidos · media '+avhdFmt(avhdMean(L))+(L.filter(o=>o.sc).length?' · '+L.filter(o=>o.sc).length+' con aviso >6 min sin cupo libre de riders (fuera de la media)':'');"),
         ("tip:'Minutos medios entre la hora en que el pedido se confirma",
