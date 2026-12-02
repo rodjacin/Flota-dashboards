@@ -33,7 +33,7 @@
   .pv .st{position:sticky;left:0;z-index:2;background:#fff} .pv th.st{z-index:3;background:#F4F9F8}
   .pv .st2{position:sticky;left:var(--w1,110px);z-index:2;background:#fff;box-shadow:1px 0 0 var(--line)} .pv th.st2{z-index:3;background:#F4F9F8}
   .pv td.v{font-weight:650}
-  .pv td.r1{background:#FFE8CC;color:#8A4B00} .pv td.r2{background:#F8C9A0;color:#7A2E00;font-weight:800}
+  .pv td.r1{background:#FFE8CC;color:#8A4B00} .pv td.r2{background:#F8C9A0;color:#7A2E00;font-weight:800} .pv td.r3{background:#E8D0F0;color:#5B2D8E;font-weight:800}
   .pv td.ds{color:#3F4AA8;font-style:italic} .pv td.m1{text-decoration:underline dotted #3F4AA8;text-underline-offset:3px} .pv td.pj{background:#DDF3E6;color:#1F6B45;font-weight:800} .pv td.nd{color:#B8C4C2}
 td.cz{color:#B8C4C2;background:repeating-linear-gradient(135deg,#F4F4F4 0 4px,#FFF 4px 8px)}
   .pv tr.tot td{background:var(--aqua-l);font-weight:750;border-top:2px solid var(--aqua)} .pv tr.tot td.st,.pv tr.tot td.st2{background:var(--aqua-l)}
@@ -75,7 +75,7 @@ td.cz{color:#B8C4C2;background:repeating-linear-gradient(135deg,#F4F4F4 0 4px,#F
   </div>
   <div class="msg" id="msg"></div>
   <div class="kpis" id="kpis"></div>
-  <div class="lg"><span><i style="background:#fff"></i>riders base (&lt;12 % &gt;45 min)</span><span><i style="background:#FFE8CC"></i>base +1 (12–30 %)</span><span><i style="background:#F8C9A0"></i>base +2 (&gt;30 %)</span><span><i style="background:#DDF3E6"></i>proyección de la media hora pico (menor que base + ajuste)</span><span><u style="text-decoration:underline dotted #3F4AA8">subrayado</u> = base M-1 (sin histórico 2025)</span><span><em style="color:#3F4AA8">azul cursiva</em> = riders necesarios del dashboard</span><span><b>1 → 2</b> = riders de MushDrink que entregaron en el tramo el mismo día de la semana anterior → capacidad recomendada</span><span>Pasa el ratón por una cifra para ver el detalle.</span></div>
+  <div class="lg"><span><i style="background:#fff"></i>riders base (&lt;12 % &gt;45 min)</span><span><i style="background:#FFE8CC"></i>base +1 (12–30 %)</span><span><i style="background:#F8C9A0"></i>base +2 (&gt;30 %)</span><span><i style="background:#E8D0F0"></i>base +3 (⏱️ tiempo medio subió &gt;5 min vs 2025)</span><span><i style="background:#DDF3E6"></i>proyección de la media hora pico (menor que base + ajuste)</span><span><u style="text-decoration:underline dotted #3F4AA8">subrayado</u> = base M-1 (sin histórico 2025)</span><span><em style="color:#3F4AA8">azul cursiva</em> = riders necesarios del dashboard</span><span><b>1 → 2</b> = riders de MushDrink que entregaron en el tramo el mismo día de la semana anterior → capacidad recomendada</span><span>Pasa el ratón por una cifra para ver el detalle.</span></div>
   <h2>Almuerzo · 13:00–16:00 <span class="pill">Capacidad recomendada</span></h2>
   <div class="card"><div id="tbAl"><div class="empty">Cargando datos del panel…</div></div></div>
   <h2>Cena · 20:00–23:00 <span class="pill">Capacidad recomendada</span></h2>
@@ -90,7 +90,7 @@ const CAP25=/*CAP25*/null;
 const $=id=>document.getElementById(id);
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 /* ---------- parámetros de la regla ---------- */
-const UMB_INF=0.12, UMB_SUP=0.30, EXTRA_MED=1, EXTRA_ALTO=2;
+const UMB_INF=0.12, UMB_SUP=0.30, EXTRA_MED=1, EXTRA_ALTO=2, EXTRA_TIEMPO=3, DELTA_TIEMPO=300; // 300s = 5 min
 const ajuste=p=>p==null?0:p>UMB_SUP?EXTRA_ALTO:p>=UMB_INF?EXTRA_MED:0;
 /* festivos: se comparan con el mismo festivo del año anterior; el resto, mismo día de la semana 52 semanas antes */
 const FEST={'2026-12-08':'2025-12-08','2026-12-24':'2025-12-24','2026-12-25':'2025-12-25','2026-12-31':'2025-12-31','2027-01-01':'2026-01-01','2027-01-06':'2026-01-06'};
@@ -173,6 +173,12 @@ const p45M1=(c,g)=>{const n=[0,0,0],l=[0,0,0];const M=PA&&PA.M&&PA.M[g]&&PA.M[g]
   else{const L=(AVH&&AVH[g]&&AVH[g][c])||[];for(const o of L){const hh=+String(o[1]).slice(11,13);const k=hh>=13&&hh<16?0:hh>=20&&hh<23?1:hh>=2&&hh<4?2:-1;if(k<0)continue;
     const v=o[5];const late=typeof v==='number'?v>2700:v===true;n[k]++;if(late)l[k]++;}}
   return {n,q:[n[0]?l[0]/n[0]:null,n[1]?l[1]/n[1]:null,n[2]?l[2]/n[2]:null]};};
+// tiempo medio de entrega actual (segundos) por tramo, para un restaurante y día dado, desde AVH
+// Devuelve [avgSecs_almuerzo, avgSecs_cena] o null si no hay datos
+const avgTimeM1=(c,g)=>{const L=(AVH&&AVH[g]&&AVH[g][c])||[];if(!L.length)return null;
+  const s=[],t=[];L.forEach(o=>{const hh=+String(o[1]).slice(11,13);const v=typeof o[5]==='number'?o[5]:null;if(v==null)return;
+    if(hh>=13&&hh<16)s.push(v);else if(hh>=20&&hh<23)t.push(v);});
+  return [s.length?s.reduce((a,b)=>a+b,0)/s.length:null,t.length?t.reduce((a,b)=>a+b,0)/t.length:null];};
 // festivos de cada restaurante (pestaña Festivos: nacionales, autonómicos y locales)
 const kFE=docs.findIndex(d=>/<title>Festivos/.test(d));
 const FE=kFE>=0?grab(docs[kFE],'F'):null;
@@ -220,8 +226,8 @@ FECHAS.forEach(f=>{const d25=sim(f), cargado=D25.has(d25);
   ACT.forEach(c=>{const R=RM[c]||{n:c,o:'',z:''}; const x={f,w:wk(f),c,n:R.n,o:R.o||'(sin coordinador)',z:R.z,b:marca(c),d25,ln:esLN(c)};
     const nd=NEC[f]&&NEC[f][c]; x.ppAl=nd?nd.al.pd:null; x.ppCe=nd?nd.ce.pd:null; x.ndAl=nd?nd.al.n:null; x.ndCe=nd?nd.ce.n:null; x.ppLn=nd?nd.ln.pd:null; x.ndLn=nd?nd.ln.n:null;
     const mud25=(CAP25.F||{})[c]==='MushDrink';
-    if(C25.has(c)&&cargado&&!x.ln&&mud25){ const v=(CAP25.D[d25]||{})[c]||[0,0,null,0,0,null];
-      x.src='2025'; x.dRef=d25; x.flota=(CAP25.F||{})[c]||''; x.pAl=v[0]; x.rAl=v[1]; x.qAl=v[2]; x.pCe=v[3]; x.rCe=v[4]; x.qCe=v[5];
+    if(C25.has(c)&&cargado&&!x.ln&&mud25){ const v=(CAP25.D[d25]||{})[c]||[0,0,null,0,0,null,null,null];
+      x.src='2025'; x.dRef=d25; x.flota=(CAP25.F||{})[c]||''; x.pAl=v[0]; x.rAl=v[1]; x.qAl=v[2]; x.pCe=v[3]; x.rCe=v[4]; x.qCe=v[5]; x.tAl25=v[6]!=null?v[6]:null; x.tCe25=v[7]!=null?v[7]:null;
       x.obs=FEST[f]?'Festivo: comparado con el mismo festivo del año anterior':'';
       // base por tramo: si 2025 = 0 y M-1 tiene riders de MushDrink → M-1 en ese tramo
       const m=m1Ref(f,c), T2=m&&tramosM1(c,m.g), Q=T2&&p45M1(c,m.g); x.dM1=m?m.g:null;
@@ -242,7 +248,16 @@ FECHAS.forEach(f=>{const d25=sim(f), cargado=D25.has(d25);
         else { x.src='none'; x.capAl=null; x.capCe=null; x.capLn=null; x.obs=motivo+' · sin datos M-1 ni proyección en el dashboard'; } }
     }
     if(BAS(x)){
-      x.aAl=ajuste(x.qAl); x.aCe=ajuste(x.qCe); x.cbAl=x.rAl+x.aAl; x.cbCe=x.rCe+x.aCe;
+      // Calcular ajuste por tiempo medio (override +3 si avg actual - avg 2025 > 5min)
+      const _m1ref=m1Ref(f,c), _avgM1=_m1ref?avgTimeM1(c,_m1ref.g):null;
+      const _curAl=_avgM1?_avgM1[0]:null, _curCe=_avgM1?_avgM1[1]:null;
+      const _dAl=(x.tAl25!=null&&_curAl!=null)?(_curAl-x.tAl25):null;
+      const _dCe=(x.tCe25!=null&&_curCe!=null)?(_curCe-x.tCe25):null;
+      const _ovAl=_dAl!=null&&_dAl>DELTA_TIEMPO, _ovCe=_dCe!=null&&_dCe>DELTA_TIEMPO;
+      x.aAl=_ovAl?EXTRA_TIEMPO:ajuste(x.qAl); x.aCe=_ovCe?EXTRA_TIEMPO:ajuste(x.qCe);
+      x.cbAl=x.rAl+x.aAl; x.cbCe=x.rCe+x.aCe;
+      x.motivoAl=_ovAl?'⏱️ Tiempo medio subió +'+((_dAl/60).toFixed(1))+'min vs 2025':null;
+      x.motivoCe=_ovCe?'⏱️ Tiempo medio subió +'+((_dCe/60).toFixed(1))+'min vs 2025':null;
       if(x.rLn!=null){ x.aLn=ajuste(x.qLn); x.cbLn=x.rLn+x.aLn; }
       // capacidad = el MENOR valor entre los riders proyectados en la media hora pico del tramo (dashboard)
       // y los riders base (2025 o M-1) + ajuste; sin proyección para la fecha, riders base + ajuste
@@ -281,10 +296,11 @@ const detalle=(x,t)=>{const pv=x['prev'+KT[t]];const sem=`\nSemana anterior (${d
 const detalle0=(x,t)=>{const K=KT[t];const cap=x['cap'+K];
   if(BAS(x)){const pk=pico(x,K),B=blK(x,K),bd=x['bd'+K]||x.dRef,bs=x['bs'+K]!=null?x['bs'+K]:x.sust;
     const regla=x.src==='2025'&&x['rM'+K]!=null?`\n2025 (${x.flota||'flota'}): ${x['r25'+K]} riders · M-1 (MushDrink, ${dow(x.dM1)} ${fdm(x.dM1)}): ${x['rM'+K]} riders → base ${B}`+(x['r25'+K]===0&&x['rM'+K]>0?' (2025 = 0)':''):'';
-    return `${x.n} · ${dow(x.f)} ${fdm(x.f)} · ${TN[t]}\nBase ${B}: ${dow(bd)} ${fdm(bd)}${bs?' (sustituto)':''}`+regla+`\nRiders base: ${x['r'+K]} · pedidos: ${x['p'+K]} · % >45 min: ${pct(x['q'+K])}\nCapacidad base (riders + ajuste +${x['a'+K]}): ${x['cb'+K]}`+
+    const motivo=x['motivo'+K]?` · ${x['motivo'+K]}`:'';
+    return `${x.n} · ${dow(x.f)} ${fdm(x.f)} · ${TN[t]}\nBase ${B}: ${dow(bd)} ${fdm(bd)}${bs?' (sustituto)':''}`+regla+`\nRiders base: ${x['r'+K]} · pedidos: ${x['p'+K]} · % >45 min: ${pct(x['q'+K])}\nCapacidad base (riders + ajuste +${x['a'+K]}${motivo}): ${x['cb'+K]}`+
       (pk?`\nProyección media hora pico: ${pk}`+(x['cr'+K]==='proy'?` → es menor que la base + ajuste: se usa la proyección`+(x['su'+K]!=null?` (suelo M-1: ${x['su'+K]} riders, máximo de los días del mismo tipo)`:''):x['cr'+K]==='suelo'?` → es menor que la base + ajuste, pero no baja del suelo M-1: ${x['su'+K]} riders (máximo del tramo en ${x['suN'+K]} días del mismo tipo de M-1, ${dow(x['suD'+K])} ${fdm(x['suD'+K])})`:` → la base + ajuste es menor o igual: se queda la base`):`\nSin proyección del dashboard para esta fecha: se usa la base + ajuste`)+(x['mn'+K]?`\nLa capacidad calculada es 0: se aplica el mínimo de 1 rider`:'')+`\nCapacidad recomendada: ${cap}`+(x.obs?'\n'+x.obs:'');}
   return `${x.n} · ${dow(x.f)} ${fdm(x.f)} · ${TN[t]}\n${x.obs}`+(cap!=null?'\nCapacidad recomendada: '+cap:''); };
-const clase=(x,t)=>{const cap=x['cap'+KT[t]]; if(x.cerr) return 'v cz'; if(cap==null) return 'nd'; if(!BAS(x)) return 'v ds'; const m=blK(x,KT[t])==='M-1'?' m1':''; if(x['cr'+KT[t]]==='proy'||x['cr'+KT[t]]==='suelo') return 'v pj'+m; const a=x['a'+KT[t]]; return 'v'+(a===2?' r2':a===1?' r1':'')+m;};
+const clase=(x,t)=>{const cap=x['cap'+KT[t]]; if(x.cerr) return 'v cz'; if(cap==null) return 'nd'; if(!BAS(x)) return 'v ds'; const m=blK(x,KT[t])==='M-1'?' m1':''; if(x['cr'+KT[t]]==='proy'||x['cr'+KT[t]]==='suelo') return 'v pj'+m; const a=x['a'+KT[t]]; return 'v'+(a===3?' r3':a===2?' r2':a===1?' r1':'')+m;};
 let ULT=[];
 function filtra(){return FILAS.filter(x=>(!S.sem||x.w===S.sem)&&(!S.coord||x.o===S.coord)&&(!S.marca||x.b===S.marca)&&(!S.q||(x.c+' '+x.n).toLowerCase().includes(S.q)));}
 function pivote(L){const fechas=[...new Set(L.map(x=>x.f))].sort();const M=new Map();
@@ -392,7 +408,7 @@ function descargaExcel(){
     ['Restaurantes LN','Los restaurantes Late Night (códigos 999…) tienen un solo tramo, de 02:00 a 04:00 (madrugada del día operativo), en las hojas «Late Night» y «Detalle Late Night». Base siempre M-1 (no tienen histórico 2025) y la misma regla de ajuste y proyección del pico.'],
     ['% >45 min','Pedidos del tramo con tiempo total de pedido >45 min, sin programados (2025: solo los entregados por los riders contados).'],
     ['Mínimo y cierres','En almuerzo y cena (no LN), si la capacidad calculada sale 0 se recomienda 1 rider como mínimo. Excepción: los días en que el restaurante no abre (La Mojonera, de lunes a jueves) quedan en 0.'],
-    ['Colores (hojas Almuerzo y Cena)','Verde = proyección de la media hora pico (menor que base + ajuste) · naranja claro = base +1 · naranja fuerte = base +2 · azul en cursiva = riders necesarios del dashboard (sin base 2025 ni M-1). La hoja Detalle indica la base (2025 o M-1) de cada celda.'],
+    ['Colores (hojas Almuerzo y Cena)','Verde = proyección de la media hora pico (menor que base + ajuste) · naranja claro = base +1 (12–30% pedidos >45min) · naranja fuerte = base +2 (>30% pedidos >45min) · morado = base +3 (tiempo medio subió >5min vs 2025, independientemente del % >45min) · azul en cursiva = riders necesarios del dashboard (sin base 2025 ni M-1). La hoja Detalle indica la base (2025 o M-1) de cada celda.'],
     ['Filtro aplicado',[S.sem||'Todas las semanas',S.coord||'Todos los coordinadores',S.marca||'',S.q?('búsqueda «'+S.q+'»'):''].filter(Boolean).join(' · ')],
     ['Generado',new Date().toLocaleString('es-ES')+(PA&&PA.generado?' · proyección '+PA.generado:'')]];
   const HK=hoja([['Criterio',x=>x[0],5,34],['Detalle',x=>x[1],6,110]],critTxt);

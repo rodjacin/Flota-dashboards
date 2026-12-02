@@ -1,4 +1,4 @@
-"""Regenera cap25.json (riders y % >45 min por restaurante, día y tramo del año anterior)
+"""Regenera cap25.json (riders, % >45 min y tiempo medio de entrega por restaurante, día y tramo del año anterior)
 a partir de los Excel de pedidos (mismo formato que BK_Diciembre_2025.xlsx).
 
 Uso: python3 automatizacion/ajustes_capacidad/generar_cap25.py fichero1.xlsx fichero2.xlsx ...
@@ -8,6 +8,8 @@ Se leen todas las hojas de cada fichero. Tramos: almuerzo 13:00–16:00 y cena 2
   todo el periodo, riders de su flota fija (KAIXO, Catcher, DENEB, WEGO o propios). Nunca Uber Direct, ni
   «Motorista Uber Eats/Glovo», ni pedidos cancelados.
 - % >45 min: sobre los pedidos entregados por esos riders, sin programados (tiempo total del pedido > 45 min).
+- Tiempo medio de entrega (segundos): media del tiempo total del pedido de los pedidos entregados por esos riders,
+  sin programados, con tiempo válido. Se guarda en v[6] (almuerzo) y v[7] (cena); null si no hay datos.
 """
 import datetime as dt, json, os, sys
 import numpy as np, pandas as pd
@@ -52,10 +54,13 @@ def main(files):
     D = {}
     for (c, f, o), g in x[x.tr >= 0].groupby(['c', 'f', 'tr']):
         if str(c) not in F: continue
-        v = D.setdefault(f, {}).setdefault(str(c), [0, 0, None, 0, 0, None]); o = int(o)
+        v = D.setdefault(f, {}).setdefault(str(c), [0, 0, None, 0, 0, None, None, None]); o = int(o)
         m = g[g.cuenta]; e = m[~m.prog & m.tt.notna()]
         v[o] = int(len(g)); v[o + 1] = int(m.rep.nunique())
         v[o + 2] = round(float((e.tt > 2700).mean()), 4) if len(e) else None
+        # tiempo medio de entrega en segundos (índices 6 y 7 para almuerzo y cena)
+        avg_idx = 6 + (o // 3)  # o=0 → idx 6 (almuerzo), o=3 → idx 7 (cena)
+        v[avg_idx] = round(float(e.tt.mean()), 1) if len(e) else None
     out = {'dates': sorted(D), 'D': D, 'F': F, 'src': ' · '.join(os.path.basename(f) for f in files),
            'gen': dt.date.today().isoformat()}
     p = os.path.join(HERE, 'cap25.json')
