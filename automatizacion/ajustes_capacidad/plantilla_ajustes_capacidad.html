@@ -69,6 +69,7 @@ td.cz{color:#B8C4C2;background:repeating-linear-gradient(135deg,#F4F4F4 0 4px,#F
     <div class="fg"><span>Coordinador</span><select id="fCoord"></select></div>
     <div class="fg"><span>Marca</span><select id="fMarca"><option value="">Todas</option><option>BK</option><option>PLK</option></select></div>
     <div class="fg"><span>Buscar restaurante</span><input type="search" id="fQ" placeholder="Nombre o código"></div>
+    <div class="fg"><button class="btn" id="bRef" title="Mostrar solo restaurantes con subida de capacidad recomendada (ajuste +1, +2 o +3) en algún tramo del día">🔺 Solo refuerzos</button></div>
     <span class="grow"></span>
     <button class="btn" id="bXls" title="Descarga en Excel las filas filtradas">⤓ Descargar Excel</button>
     <button class="btn" id="bB10" title="Excel con las 10 tiendas de cada día y tramo con mayor % de pedidos >45 min en el día similar de 2025 y su ajuste al alza">⤓ Bottom 10 &gt;45 min</button>
@@ -280,7 +281,7 @@ FECHAS.forEach(f=>{const d25=sim(f), cargado=D25.has(d25);
 /* ---------- filtros ---------- */
 const SEMS=[...new Set(FECHAS.map(wk))];
 const rango=w=>{const fs=FECHAS.filter(f=>wk(f)===w);return fs[0].slice(8,10)+'/'+fs[0].slice(5,7)+'–'+fs[fs.length-1].slice(8,10)+'/'+fs[fs.length-1].slice(5,7);};
-const S={sem:'',coord:'',marca:'',q:''};
+const S={sem:'',coord:'',marca:'',q:'',ref:false};
 const hoy=iso(new Date()); S.sem=SEMS.find(w=>FECHAS.some(f=>wk(f)===w&&f>=hoy))||SEMS[0];
 $('fSem').innerHTML='<option value="">Todas (dic–ene)</option>'+SEMS.map(w=>`<option value="${w}">${w} · ${rango(w)}</option>`).join('');
 $('fSem').value=S.sem;
@@ -302,7 +303,7 @@ const detalle0=(x,t)=>{const K=KT[t];const cap=x['cap'+K];
   return `${x.n} · ${dow(x.f)} ${fdm(x.f)} · ${TN[t]}\n${x.obs}`+(cap!=null?'\nCapacidad recomendada: '+cap:''); };
 const clase=(x,t)=>{const cap=x['cap'+KT[t]]; if(x.cerr) return 'v cz'; if(cap==null) return 'nd'; if(!BAS(x)) return 'v ds'; const m=blK(x,KT[t])==='M-1'?' m1':''; if(x['cr'+KT[t]]==='proy'||x['cr'+KT[t]]==='suelo') return 'v pj'+m; const a=x['a'+KT[t]]; return 'v'+(a===3?' r3':a===2?' r2':a===1?' r1':'')+m;};
 let ULT=[];
-function filtra(){return FILAS.filter(x=>(!S.sem||x.w===S.sem)&&(!S.coord||x.o===S.coord)&&(!S.marca||x.b===S.marca)&&(!S.q||(x.c+' '+x.n).toLowerCase().includes(S.q)));}
+function filtra(){return FILAS.filter(x=>(!S.sem||x.w===S.sem)&&(!S.coord||x.o===S.coord)&&(!S.marca||x.b===S.marca)&&(!S.q||(x.c+' '+x.n).toLowerCase().includes(S.q))&&(!S.ref||((x.aAl&&x.aAl>0)||(x.aCe&&x.aCe>0))));}
 function pivote(L){const fechas=[...new Set(L.map(x=>x.f))].sort();const M=new Map();
   L.forEach(x=>{let r=M.get(x.c);if(!r){r={c:x.c,n:x.n,o:x.o,z:x.z,b:x.b,d:{}};M.set(x.c,r);}r.d[x.f]=x;});
   const rest=[...M.values()].sort((a,b)=>a.o.localeCompare(b.o,'es')||a.n.localeCompare(b.n,'es'));return {fechas,rest};}
@@ -336,6 +337,7 @@ $('fSem').onchange=e=>{S.sem=e.target.value;pinta();};
 $('fCoord').onchange=e=>{S.coord=e.target.value;pinta();};
 $('fMarca').onchange=e=>{S.marca=e.target.value;pinta();};
 $('fQ').oninput=e=>{S.q=e.target.value.trim().toLowerCase();pinta();};
+$('bRef').onclick=()=>{S.ref=!S.ref;$('bRef').style.background=S.ref?'var(--aqua-d)':'var(--aqua)';$('bRef').style.boxShadow=S.ref?'inset 0 2px 4px rgba(0,0,0,.25)':'';$('bRef').textContent=S.ref?'🔺 Solo refuerzos ✓':'🔺 Solo refuerzos';pinta();};
 $('note').innerHTML=`<b>Capacidad base</b> = riders de MushDrink del tramo en el día similar de 2025 (solo restaurantes que en 2025 ya repartía MushDrink) o, si no hay histórico 2025 de MushDrink (restaurantes nuevos o que en 2025 servía otra flota), en el día similar de M-1; más +0 (&lt;12 % &gt;45 min), +1 (12–30 %) o +2 (&gt;30 %) según el % de pedidos &gt;45 min de ese tramo en esa misma base. Base 2025 solo si en 2025 ya repartía MushDrink; si lo servía otra flota fija, base M-1 como sin histórico. Por tramo: si 2025 = 0 y hay riders en M-1, base M-1. <b>Capacidad recomendada</b> = el menor valor entre los riders proyectados por el dashboard en la media hora pico del tramo y la capacidad base (si gana la proyección, con suelo en el máximo de riders de MushDrink del tramo entre los días del mismo tipo del mes anterior; festivos como domingo); sin proyección para la fecha, la capacidad base. <b>Día similar 2025</b> = mismo día de la semana 52 semanas antes (festivos con el mismo festivo). <b>Día similar M-1</b> = mismo tipo de día en la misma semana del mes anterior; los festivos del restaurante cuentan como domingo y su víspera como viernes si cae entre semana o como sábado si el festivo es lunes. <b>Mínimo</b>: en almuerzo y cena (no LN) nunca se recomienda menos de 1 rider, salvo los días en que el restaurante no abre (La Mojonera, de lunes a jueves = 0). <b>Restaurantes LN</b> (códigos 999…): un solo tramo de 02:00 a 04:00, en la tabla «Late Night», con base M-1 y la misma regla. Al regenerar la proyección del dashboard, esta pestaña y su Excel se actualizan solos.`;
 
 /* ---------- Excel (.xlsx) sin librerías ---------- */
