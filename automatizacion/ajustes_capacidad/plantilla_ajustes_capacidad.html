@@ -226,17 +226,17 @@ const FILAS=[];
 FECHAS.forEach(f=>{const d25=sim(f), cargado=D25.has(d25);
   ACT.forEach(c=>{const R=RM[c]||{n:c,o:'',z:''}; const x={f,w:wk(f),c,n:R.n,o:R.o||'(sin coordinador)',z:R.z,b:marca(c),d25,ln:esLN(c)};
     const nd=NEC[f]&&NEC[f][c]; x.ppAl=nd?nd.al.pd:null; x.ppCe=nd?nd.ce.pd:null; x.ndAl=nd?nd.al.n:null; x.ndCe=nd?nd.ce.n:null; x.ppLn=nd?nd.ln.pd:null; x.ndLn=nd?nd.ln.n:null;
-    const mud25=(CAP25.F||{})[c]==='MushDrink';
-    if(C25.has(c)&&cargado&&!x.ln&&mud25){ const v=(CAP25.D[d25]||{})[c]||[0,0,null,0,0,null,null,null];
-      x.src='2025'; x.dRef=d25; x.flota=(CAP25.F||{})[c]||''; x.pAl=v[0]; x.rAl=v[1]; x.qAl=v[2]; x.pCe=v[3]; x.rCe=v[4]; x.qCe=v[5]; x.tAl25=v[6]!=null?v[6]:null; x.tCe25=v[7]!=null?v[7]:null;
-      x.obs=FEST[f]?'Festivo: comparado con el mismo festivo del año anterior':'';
+    const flota25=(CAP25.F||{})[c]||'';
+    if(C25.has(c)&&cargado&&!x.ln){ const v=(CAP25.D[d25]||{})[c]||[0,0,null,0,0,null,null,null];
+      x.src='2025'; x.dRef=d25; x.flota=flota25; x.pAl=v[0]; x.rAl=v[1]; x.qAl=v[2]; x.pCe=v[3]; x.rCe=v[4]; x.qCe=v[5]; x.tAl25=v[6]!=null?v[6]:null; x.tCe25=v[7]!=null?v[7]:null;
+      x.obs=(FEST[f]?'Festivo: comparado con el mismo festivo del año anterior':'')+(flota25&&flota25!=='MushDrink'?' · Base 2025: flota '+flota25:'');
       // base por tramo: si 2025 = 0 y M-1 tiene riders de MushDrink → M-1 en ese tramo
       const m=m1Ref(f,c), T2=m&&tramosM1(c,m.g), Q=T2&&p45M1(c,m.g); x.dM1=m?m.g:null;
       [['Al',0],['Ce',1]].forEach(([K,i])=>{ x['r25'+K]=x['r'+K]; x['rM'+K]=T2?T2[i]:null; x['b'+K]='2025'; x['bd'+K]=d25; x['bs'+K]=false;
         if(!T2) return; const r25=x['r'+K], rM=T2[i];
         if(r25===0&&rM>0){ x['b'+K]='M-1'; x['bd'+K]=m.g; x['bs'+K]=m.sust; x['r'+K]=rM; x['q'+K]=Q.q[i]; x['p'+K]=Q.n[i]; } });
     } else {
-      const motivo=x.ln?'Restaurante LN (sin histórico 2025)':C25.has(c)&&!mud25?'Sin histórico 2025 de MushDrink (en 2025 lo servía '+((CAP25.F||{})[c]||'otra flota')+')':C25.has(c)?'Sin datos 2025 cargados para el '+fdm(d25):'Sin histórico 2025';
+      const motivo=x.ln?'Restaurante LN (sin histórico 2025)':C25.has(c)?'Sin datos 2025 cargados para el '+fdm(d25):'Sin histórico 2025';
       const m=m1Ref(f,c); const T2=m&&tramosM1(c,m.g);
       if(T2){ const Q=p45M1(c,m.g);
         x.src='m1'; x.dRef=m.g; x.sust=m.sust; x.flota='MushDrink'; x.pAl=Q.n[0]; x.rAl=T2[0]; x.qAl=Q.q[0]; x.pCe=Q.n[1]; x.rCe=T2[1]; x.qCe=Q.q[1]; x.pLn=Q.n[2]; x.rLn=T2[2]; x.qLn=Q.q[2];
@@ -307,15 +307,15 @@ function filtra(){return FILAS.filter(x=>(!S.sem||x.w===S.sem)&&(!S.coord||x.o==
 function pivote(L){const fechas=[...new Set(L.map(x=>x.f))].sort();const M=new Map();
   L.forEach(x=>{let r=M.get(x.c);if(!r){r={c:x.c,n:x.n,o:x.o,z:x.z,b:x.b,d:{}};M.set(x.c,r);}r.d[x.f]=x;});
   const rest=[...M.values()].sort((a,b)=>a.o.localeCompare(b.o,'es')||a.n.localeCompare(b.n,'es'));return {fechas,rest};}
-function tabla(P,t){
+function tabla(P,t,showBase){
   if(!P.rest.length) return '<div class="empty">Sin restaurantes para este filtro.</div>';
-  const k='cap'+KT[t]; const we=f=>{const d=pd(f).getUTCDay();return d===0||d===6||d===5;};
+  const k=showBase?'cb'+KT[t]:'cap'+KT[t]; const we=f=>{const d=pd(f).getUTCDay();return d===0||d===6||d===5;};
   let h='<table class="pv"><thead><tr><th class="l st">Coordinador</th><th class="l st2">Restaurante</th><th>Código</th>'+
     P.fechas.map(f=>`<th class="dt${we(f)?' we':''}">${dow(f).slice(0,3)}<small>${f.slice(8,10)}/${f.slice(5,7)}</small></th>`).join('')+'</tr></thead><tbody>';
   const tot={},totP={};
   P.rest.forEach(r=>{h+=`<tr><td class="l st mut">${esc(r.o)}</td><td class="l st2"><b>${esc(r.n)}</b></td><td class="mut">${r.c}</td>`+
     P.fechas.map(f=>{const x=r.d[f]; if(!x) return `<td class="nd${we(f)?' we':''}">·</td>`; const v=x[k]; if(v!=null) tot[f]=(tot[f]||0)+v;
-      const pv=x['prev'+KT[t]]; if(pv!=null) totP[f]=(totP[f]||0)+pv;
+      const pv=showBase?(BAS(x)?x['r'+KT[t]]:null):x['prev'+KT[t]]; if(pv!=null) totP[f]=(totP[f]||0)+pv;
       return `<td class="${clase(x,t)}" title="${esc(detalle(x,t))}"><span class="pv0">${pv==null?'–':pv}</span><span class="ar">→</span>${v==null?'—':v}</td>`;}).join('')+'</tr>';});
   h+=`<tr class="tot"><td class="l st">Total</td><td class="l st2">${P.rest.length} restaurantes</td><td></td>`+P.fechas.map(f=>`<td><span class="pv0">${totP[f]==null?'–':totP[f]}</span><span class="ar">→</span>${tot[f]||0}</td>`).join('')+'</tr>';
   return h+'</tbody></table>';}
@@ -329,8 +329,8 @@ function pinta(){
    <div class="kpi"><div class="k">Capacidad recomendada almuerzo</div><div class="v">${nf(sAl)}</div><div class="d">riders-turno${dias?' · '+nf(Math.round(sAl/dias))+' por día':''}</div></div>
    <div class="kpi"><div class="k">Capacidad recomendada cena</div><div class="v">${nf(sCe)}</div><div class="d">riders-turno${dias?' · '+nf(Math.round(sCe/dias))+' por día':''}</div></div>
    <div class="kpi"><div class="k">Con refuerzo (+1/+2)</div><div class="v">${nf(up)}</div><div class="d">${nf(nd)} restaurante-día con riders del dashboard</div></div>`;
-  $('tbAl').innerHTML=tabla(P,'al'); $('tbCe').innerHTML=tabla(P,'ce'); anchoCol('tbAl'); anchoCol('tbCe');
-  $('lnW').hidden=!PL.rest.length; if(PL.rest.length){ $('tbLn').innerHTML=tabla(PL,'ln'); anchoCol('tbLn'); }
+  $('tbAl').innerHTML=tabla(P,'al',S.ref); $('tbCe').innerHTML=tabla(P,'ce',S.ref); anchoCol('tbAl'); anchoCol('tbCe');
+  $('lnW').hidden=!PL.rest.length; if(PL.rest.length){ $('tbLn').innerHTML=tabla(PL,'ln',S.ref); anchoCol('tbLn'); }
   $('msg').textContent='';
 }
 $('fSem').onchange=e=>{S.sem=e.target.value;pinta();};
@@ -338,7 +338,7 @@ $('fCoord').onchange=e=>{S.coord=e.target.value;pinta();};
 $('fMarca').onchange=e=>{S.marca=e.target.value;pinta();};
 $('fQ').oninput=e=>{S.q=e.target.value.trim().toLowerCase();pinta();};
 $('bRef').onclick=()=>{S.ref=!S.ref;$('bRef').style.background=S.ref?'var(--aqua-d)':'var(--aqua)';$('bRef').style.boxShadow=S.ref?'inset 0 2px 4px rgba(0,0,0,.25)':'';$('bRef').textContent=S.ref?'🔺 Solo refuerzos ✓':'🔺 Solo refuerzos';pinta();};
-$('note').innerHTML=`<b>Capacidad base</b> = riders de MushDrink del tramo en el día similar de 2025 (solo restaurantes que en 2025 ya repartía MushDrink) o, si no hay histórico 2025 de MushDrink (restaurantes nuevos o que en 2025 servía otra flota), en el día similar de M-1; más +0 (&lt;12 % &gt;45 min), +1 (12–30 %) o +2 (&gt;30 %) según el % de pedidos &gt;45 min de ese tramo en esa misma base. Base 2025 solo si en 2025 ya repartía MushDrink; si lo servía otra flota fija, base M-1 como sin histórico. Por tramo: si 2025 = 0 y hay riders en M-1, base M-1. <b>Capacidad recomendada</b> = el menor valor entre los riders proyectados por el dashboard en la media hora pico del tramo y la capacidad base (si gana la proyección, con suelo en el máximo de riders de MushDrink del tramo entre los días del mismo tipo del mes anterior; festivos como domingo); sin proyección para la fecha, la capacidad base. <b>Día similar 2025</b> = mismo día de la semana 52 semanas antes (festivos con el mismo festivo). <b>Día similar M-1</b> = mismo tipo de día en la misma semana del mes anterior; los festivos del restaurante cuentan como domingo y su víspera como viernes si cae entre semana o como sábado si el festivo es lunes. <b>Mínimo</b>: en almuerzo y cena (no LN) nunca se recomienda menos de 1 rider, salvo los días en que el restaurante no abre (La Mojonera, de lunes a jueves = 0). <b>Restaurantes LN</b> (códigos 999…): un solo tramo de 02:00 a 04:00, en la tabla «Late Night», con base M-1 y la misma regla. Al regenerar la proyección del dashboard, esta pestaña y su Excel se actualizan solos.`;
+$('note').innerHTML=`<b>Capacidad base</b> = riders del tramo en el día similar de 2025 (riders de MushDrink si en 2025 ya repartía MushDrink; si lo servía otra flota, riders de esa flota) o, si no hay histórico 2025 (restaurantes nuevos o sin datos cargados), en el día similar de M-1 (riders de MushDrink); más +0 (&lt;12 % &gt;45 min), +1 (12–30 %) o +2 (&gt;30 %) según el % de pedidos &gt;45 min de ese tramo en esa misma base. Por tramo: si 2025 = 0 y hay riders de MushDrink en M-1, base M-1. <b>Capacidad recomendada</b> = el menor valor entre los riders proyectados por el dashboard en la media hora pico del tramo y la capacidad base (si gana la proyección, con suelo en el máximo de riders de MushDrink del tramo entre los días del mismo tipo del mes anterior; festivos como domingo); sin proyección para la fecha, la capacidad base. <b>Día similar 2025</b> = mismo día de la semana 52 semanas antes (festivos con el mismo festivo). <b>Día similar M-1</b> = mismo tipo de día en la misma semana del mes anterior; los festivos del restaurante cuentan como domingo y su víspera como viernes si cae entre semana o como sábado si el festivo es lunes. <b>Mínimo</b>: en almuerzo y cena (no LN) nunca se recomienda menos de 1 rider, salvo los días en que el restaurante no abre (La Mojonera, de lunes a jueves = 0). <b>Restaurantes LN</b> (códigos 999…): un solo tramo de 02:00 a 04:00, en la tabla «Late Night», con base M-1 y la misma regla. Al regenerar la proyección del dashboard, esta pestaña y su Excel se actualizan solos.`;
 
 /* ---------- Excel (.xlsx) sin librerías ---------- */
 const CRC=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0;}return t;})();
@@ -404,8 +404,8 @@ function descargaExcel(){
     ['Fuente de la capacidad',fte,0,30],['Observación',x=>x.obs||'',0,50]];
   const HD=hoja(C,L);
   const critTxt=[['Capacidad recomendada','Capacidad base = riders base del tramo + ajuste según el % de pedidos >45 min del mismo tramo en la base (<12 % → +0 · 12–30 % → +1 · >30 % → +2). Capacidad recomendada = el MENOR valor entre los riders proyectados por el dashboard en la media hora pico del tramo (la de más pedidos proyectados) y la capacidad base; si gana la proyección, nunca por debajo del suelo M-1 = el máximo de riders de MushDrink que entregaron en ese tramo entre los días del mes anterior del mismo tipo (festivos como domingo, vísperas como viernes entre semana o sábado si el festivo es lunes; si el mes anterior aún no tiene datos, los 4 últimos días del mismo tipo), sin pasar de la capacidad base. Si el dashboard no tiene proyección para la fecha, la capacidad base.'],
-    ['Base por tramo','Base 2025 solo para restaurantes que en 2025 ya tenían riders de MushDrink. Si en 2025 los servía una flota fija (KAIXO, Catcher, DENEB, WEGO o propios), se tratan como sin histórico 2025 (base M-1). Si la base 2025 de un tramo es 0 y hay riders de MushDrink en el día similar M-1, ese tramo usa M-1.'],
-    ['Base 2025','Día similar de 2025: mismo día de la semana 52 semanas antes. Festivos (08/12, 24/12, 25/12, 31/12, 01/01, 06/01) con el mismo festivo del año anterior; si el día equivalente cae en festivo de 2025, el mismo día de la semana anterior (puente del 07/12 con el 08/12/2025). Riders: distintos de MushDrink que entregaron en el tramo (nunca Uber Direct, Glovo/Uber Eats marketplace ni cancelados).'],
+    ['Base por tramo','Base 2025 para todos los restaurantes con histórico 2025 cargado, independientemente de la flota (MushDrink, KAIXO, Catcher, DENEB, WEGO u otros). Si la base 2025 de un tramo es 0 y hay riders de MushDrink en el día similar M-1, ese tramo usa M-1. Sin histórico 2025 → base M-1 (riders de MushDrink).'],
+    ['Base 2025','Día similar de 2025: mismo día de la semana 52 semanas antes. Festivos (08/12, 24/12, 25/12, 31/12, 01/01, 06/01) con el mismo festivo del año anterior; si el día equivalente cae en festivo de 2025, el mismo día de la semana anterior (puente del 07/12 con el 08/12/2025). Riders: de MushDrink si en 2025 repartía MushDrink; si no, riders de la flota fija del restaurante (nunca Uber Direct, Glovo/Uber Eats marketplace ni cancelados).'],
     ['Base M-1','Restaurantes sin histórico 2025 o fechas sin datos 2025 cargados: día similar de M-1 = el día del mes anterior con el mismo tipo de día más cercano al mismo día de la semana de la misma semana (1.er martes → 1.er martes). Festivos del restaurante (nacionales, autonómicos y locales) cuentan como domingo y su víspera como viernes si cae entre semana o como sábado si el festivo es lunes, tanto en la fecha 2026 como en M-1. Si ese día aún no tiene datos, el último día del mismo tipo con datos (sustituto). Riders: riders de MushDrink que entregaron en el tramo ese día. % >45 min sobre los pedidos de ese tramo.'],
     ['Restaurantes LN','Los restaurantes Late Night (códigos 999…) tienen un solo tramo, de 02:00 a 04:00 (madrugada del día operativo), en las hojas «Late Night» y «Detalle Late Night». Base siempre M-1 (no tienen histórico 2025) y la misma regla de ajuste y proyección del pico.'],
     ['% >45 min','Pedidos del tramo con tiempo total de pedido >45 min, sin programados (2025: solo los entregados por los riders contados).'],
@@ -450,7 +450,7 @@ function descargaBottom10(){
   const txt=[['Qué es','Para cada día y tramo (almuerzo 13:00–16:00 y cena 20:00–23:00), las '+B10_N+' tiendas (no LN) con mayor % de pedidos con tiempo de pedido >45 min en el día similar de 2025 (mismo día de la semana 52 semanas antes; festivos con el mismo festivo). Solo tiendas con al menos '+B10_MIN+' pedidos en el tramo en 2025. El ranking se hace sobre todas las tiendas y después se aplica el filtro de coordinador, marca o búsqueda.'],
     ['Capacidad al alza','El mayor valor entre la capacidad recomendada de la pestaña y los riders de 2025 en el tramo + el ajuste por su % >45 min (<12 % → +0 · 12–30 % → +1 · >30 % → +2). Así, en estas tiendas ni la proyección del dashboard ni el suelo M-1 bajan la capacidad por debajo de lo que hubo en 2025 más el refuerzo.'],
     ['Subida','Capacidad al alza − capacidad recomendada. En naranja fuerte cuando hay subida.'],
-    ['Riders 2025','Riders de MushDrink si en 2025 ya repartía MushDrink en la tienda; si no, los de la flota fija (sin Uber Direct). % >45 min sin pedidos programados.'],
+    ['Riders 2025','Riders de MushDrink si en 2025 repartía MushDrink en la tienda; si lo servía otra flota, riders de esa flota (sin Uber Direct). % >45 min sin pedidos programados.'],
     ['Sin datos','Las fechas sin datos de 2025 cargados (desde el 08/01) no tienen bottom 10.'],
     ['Filtro aplicado',[S.sem||'Todas las semanas',S.coord||'Todos los coordinadores',S.marca||'',S.q?('búsqueda «'+S.q+'»'):''].filter(Boolean).join(' · ')],
     ['Generado',new Date().toLocaleString('es-ES')]];
