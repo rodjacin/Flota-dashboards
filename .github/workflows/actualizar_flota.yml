@@ -53,7 +53,22 @@ jobs:
           key: posiciones-${{ github.run_id }}
           restore-keys: posiciones-
 
+      - name: Datos privados de MushDrink (rodjacin/mushdrink-datos)
+        if: secrets.DATOS_TOKEN != ''
+        uses: actions/checkout@v4
+        with:
+          repository: rodjacin/mushdrink-datos
+          token: ${{ secrets.DATOS_TOKEN }}
+          path: .datos
+          fetch-depth: 60
+
+      - name: Enlazar mushdrink/ con los datos privados
+        if: secrets.DATOS_TOKEN != ''
+        run: rm -rf mushdrink && ln -s .datos/mushdrink mushdrink && ls -la mushdrink/
+
       - name: Actualizar dashboard MushDrink (Raw data del día anterior)
+        if: secrets.DATOS_TOKEN != '' && secrets.KOMETA_EMAIL != ''
+        continue-on-error: true
         env:
           KOMETA_EMAIL: ${{ secrets.KOMETA_EMAIL }}
           KOMETA_PASSWORD: ${{ secrets.KOMETA_PASSWORD }}
@@ -73,6 +88,23 @@ jobs:
           python3 automatizacion/mushdrink_dia.py "$DIA" --pedidos "$CSV_PATH" --html mushdrink/index.html
           echo "Dashboard MushDrink actualizado para $DIA"
 
+      - name: Publicar datos MushDrink en repo privado
+        if: secrets.DATOS_TOKEN != ''
+        continue-on-error: true
+        working-directory: .datos
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A mushdrink
+          if git diff --cached --quiet; then echo "Sin cambios en MushDrink."; exit 0; fi
+          DIA=$(TZ=Europe/Madrid date -d "yesterday" +%Y-%m-%d)
+          git commit -q -m "MushDrink: día operativo $DIA (desde actualizar_flota, automático)"
+          for i in 1 2 3; do
+            git pull --rebase -q && git push -q && echo "MushDrink publicado OK." && exit 0
+            sleep 15
+          done
+          echo "No se pudo publicar MushDrink en repo privado (no es crítico)."
+
       - name: Generar dashboards
         env:
           GCP_JSON: ${{ secrets.GCP_JSON }}
@@ -84,7 +116,7 @@ jobs:
         run: |
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add sab gra-mad-nom-alc mushdrink index.html .nojekyll
+          git add sab gra-mad-nom-alc index.html .nojekyll
           if git diff --cached --quiet -I 'Actualizado'; then
             echo "Sin cambios en los datos. Nada que publicar."; exit 0
           fi
