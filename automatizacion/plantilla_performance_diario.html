@@ -182,67 +182,97 @@ function wrap(g,t,max){ const w=t.split(' '), L=[]; let cur=''; w.forEach(p=>{ c
 const aviso=t=>{ $('msg').textContent=t; clearTimeout(aviso.t); aviso.t=setTimeout(()=>$('msg').textContent='',6000); };
 const nombre=()=>'Performance diario '+st.f+(st.m==='ALL'?'':' '+st.m)+'.png';
 function descarga(blob){ const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=nombre(); document.body.appendChild(a); a.click(); setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},800); }
-// ---------- exportar Excel (.xlsx) con colores usando SheetJS ----------
-function hexToRgb(hex){hex=hex.replace('#','');const r=parseInt(hex.substring(0,2),16),g=parseInt(hex.substring(2,4),16),b=parseInt(hex.substring(4,6),16);return String(r).padStart(2,'0')+String(g).padStart(2,'0')+String(b).padStart(2,'0');}
-function rgbArrToHex(a){return a.map(x=>x.toString(16).padStart(2,'0')).join('');}
-function scaleHex(vals){
-  const sc=escala(vals);
-  return x=>{ const r=sc(x); if(!r) return null;
-    const m=r.bg.match(/rgb\((\d+),(\d+),(\d+)\)/); if(!m) return null;
-    return rgbArrToHex([+m[1],+m[2],+m[3]]); }; }
-function xlsCellStyle(fgHex,bold,align,numFmt){
-  const s={font:{name:'Calibri',sz:11},alignment:{horizontal:align||'left',vertical:'center',wrapText:false}};
-  if(bold) s.font.bold=true;
-  if(fgHex) s.fill={patternType:'solid',fgColor:{rgb:fgHex.toUpperCase()}};
-  if(numFmt) s.numFmt=numFmt;
-  return s;}
+// ---------- exportar Excel (.xlsx) idéntico a la tabla de referencia ----------
+// Paleta exacta de la imagen adjunta
+const XL={
+  HDR_BG:'F2DCDB', HDR_FG:'C00000',   // cabecera: rosa pálido, texto rojo oscuro
+  TOT_BG:'D9D9D9', TOT_FG:'000000',   // total: gris, texto negro
+  DEF_FG:'000000',                     // texto normal negro
+  // Escala "tiempo en reparto": verde Excel → rojo Excel (igual que la imagen)
+  // verde=#00B050  amarillo=#FFEB84  rojo=#FF0000
+  T_G:[0,176,80], T_Y:[255,235,132], T_R:[255,0,0],
+  // Escala "pedidos >45min": verde=#00B050  naranja=#FF9900  rojo=#FF0000
+  P_G:[0,176,80], P_Y:[255,153,0], P_R:[255,0,0],
+  // Alerta pedidos/repartidor (>17): rosa claro como en la imagen
+  RATIO_AL:'FFB3B3'
+};
+function xlMix(a,b,t){return a.map((v,i)=>Math.round(v+(b[i]-v)*t));}
+function xlRgb(arr){return arr.map(x=>x.toString(16).padStart(2,'0')).join('').toUpperCase();}
+// Escala de 3 puntos: min→green, mediana→yellow, max→red
+function xlScale3(vals,cMin,cMid,cMax){
+  const v=vals.filter(x=>x!=null&&isFinite(x)).sort((a,b)=>a-b);
+  if(!v.length) return ()=>null;
+  const mn=v[0],mx=v[v.length-1];
+  const q=(v.length-1)*.5,lo=Math.floor(q);
+  const md=v[lo]+(v[Math.ceil(q)]-v[lo])*(q-lo);
+  return x=>{
+    if(x==null||!isFinite(x)) return null;
+    if(mx===mn) return xlRgb(cMid);
+    if(x<=md){ const t=md===mn?1:(x-mn)/(md-mn); return xlRgb(xlMix(cMin,cMid,t)); }
+    else { const t=mx===md?1:(x-md)/(mx-md); return xlRgb(xlMix(cMid,cMax,t)); }
+  };
+}
+function xlStyle(bgHex,fgHex,bold,align){
+  const s={
+    font:{name:'Calibri',sz:10,bold:!!bold,color:{rgb:(fgHex||XL.DEF_FG).toUpperCase()}},
+    alignment:{horizontal:align||'left',vertical:'center'},
+    border:{
+      top:{style:'thin',color:{rgb:'D0D0D0'}},bottom:{style:'thin',color:{rgb:'D0D0D0'}},
+      left:{style:'thin',color:{rgb:'D0D0D0'}},right:{style:'thin',color:{rgb:'D0D0D0'}}
+    }
+  };
+  if(bgHex) s.fill={patternType:'solid',fgColor:{rgb:bgHex.toUpperCase()}};
+  return s;
+}
 function exportExcel(){
   if(!ULT||!ULT.rows.length){aviso('Sin datos para exportar.');return;}
   if(typeof XLSX==='undefined'){aviso('Cargando SheetJS…');return;}
   const D=ULT;
-  const SC=COLS.map(c=>c.scale?scaleHex(D.rows.map(c.v)):null);
-  const HDR_BG='F28C28'; // naranja cabecera
-  const TOT_BG='E3F5F2'; // verde total
-  const AL_BG='FFF6F3';  // fondo fila alerta
-  const ws_data=[];
-  // fila cabecera
-  const hdrRow=COLS.map(c=>({v:c.h,s:xlsCellStyle(HDR_BG,true,c.cls==='n'?'left':'center')}));
-  ws_data.push(hdrRow);
-  // filas de datos
-  D.rows.forEach(r=>{
-    const al=alerta(r);
-    const row=COLS.map((c,i)=>{
-      const val=c.f(r);
-      const isAlert=c.alert&&c.alert(r);
-      let bg=null;
-      if(al) bg=AL_BG;
-      if(isAlert) bg=hexToRgb(c.acol);
-      else if(SC[i]){const h=SC[i](c.v(r));if(h) bg=h;}
-      const align=i===0?'left':'center';
-      const bold=i===0;
-      return {v:val,s:xlsCellStyle(bg,bold,align)};
-    });
-    ws_data.push(row);
+  // escalas de color para columnas numéricas con gradiente
+  const scTiempo=xlScale3(D.rows.map(r=>r.rep),XL.T_G,XL.T_Y,XL.T_R);  // tiempo: bajo=verde, alto=rojo
+  const scP45=xlScale3(D.rows.map(r=>r.p),XL.P_G,XL.P_Y,XL.P_R);         // %45: bajo=verde, alto=rojo
+  // — fila de cabecera —
+  const hdrVals=['Restaurantes','Código','Promedio de\nTiempo en reparto','Pedidos','Repartidores','Pedidos /\nRepartidores','Pedidos > 45\nmin'];
+  const hdrRow=hdrVals.map((v,i)=>({v,s:xlStyle(XL.HDR_BG,XL.HDR_FG,true,i===0?'left':'center')}));
+  // — filas de datos —
+  const dataRows=D.rows.map(r=>{
+    const ratioAlert=r.ratio!=null&&r.ratio>LIM_RATIO;
+    const p45Alert=r.p!=null&&r.p>LIM_45;
+    const tBg=scTiempo(r.rep);  // fondo gradiente para tiempo
+    const pBg=scP45(r.p);        // fondo gradiente para %45
+    const ratioBg=ratioAlert?XL.RATIO_AL:null;
+    return [
+      {v:r.name,          s:xlStyle(null,null,false,'left')},
+      {v:r.code,          s:xlStyle(null,'5E7471',false,'center')},
+      {v:hms(r.rep),      s:xlStyle(tBg,null,false,'center')},
+      {v:r.o,             s:xlStyle(null,null,false,'center')},
+      {v:r.rd,            s:xlStyle(null,null,false,'center')},
+      {v:r.ratio!=null?Math.round(r.ratio):'—', s:xlStyle(ratioBg,ratioAlert?'C00000':null,ratioAlert,'center')},
+      {v:r.p!=null?Math.round(r.p*100)+'%':'—', s:xlStyle(pBg,null,false,'center')}
+    ];
   });
-  // fila total
-  const totRow=COLS.map((c,i)=>({v:c.f(D.tot),s:xlsCellStyle(TOT_BG,true,i===0?'left':'center')}));
-  ws_data.push(totRow);
+  // — fila total —
+  const totRow=[
+    {v:'Total general',                                                          s:xlStyle(XL.TOT_BG,null,true,'left')},
+    {v:'',                                                                       s:xlStyle(XL.TOT_BG,null,true,'center')},
+    {v:hms(D.tot.rep),                                                           s:xlStyle(XL.TOT_BG,null,true,'center')},
+    {v:D.tot.o,                                                                  s:xlStyle(XL.TOT_BG,null,true,'center')},
+    {v:D.tot.rd,                                                                 s:xlStyle(XL.TOT_BG,null,true,'center')},
+    {v:D.tot.ratio!=null?Math.round(D.tot.ratio):'—',                           s:xlStyle(XL.TOT_BG,null,true,'center')},
+    {v:D.tot.p!=null?Math.round(D.tot.p*100)+'%':'—',                           s:xlStyle(XL.TOT_BG,null,true,'center')}
+  ];
+  const ws_data=[hdrRow,...dataRows,totRow];
   // crear hoja
   const ws=XLSX.utils.aoa_to_sheet(ws_data.map(r=>r.map(c=>c.v)));
-  // aplicar estilos célula a célula
   ws_data.forEach((row,ri)=>row.forEach((cell,ci)=>{
     const addr=XLSX.utils.encode_cell({r:ri,c:ci});
     if(ws[addr]) ws[addr].s=cell.s;
   }));
-  // anchos de columna
-  ws['!cols']=[{wch:35},{wch:10},{wch:28},{wch:10},{wch:14},{wch:22},{wch:16}];
-  // altura de filas
-  const rowH=Array(ws_data.length).fill({hpx:22});
-  rowH[0]={hpx:26};
-  ws['!rows']=rowH;
+  ws['!cols']=[{wch:40},{wch:8},{wch:22},{wch:9},{wch:14},{wch:14},{wch:14}];
+  ws['!rows']=[{hpx:30},...Array(D.rows.length).fill({hpx:18}),{hpx:20}];
   const wb=XLSX.utils.book_new();
-  const sheetName='Performance '+st.f+(st.m==='ALL'?'':' '+st.m);
-  XLSX.utils.book_append_sheet(wb,ws,sheetName.substring(0,31));
+  const sheetName=('Perf '+st.f+(st.m==='ALL'?'':' '+st.m)).substring(0,31);
+  XLSX.utils.book_append_sheet(wb,ws,sheetName);
   const fname='Performance diario '+st.f+(st.m==='ALL'?'':' '+st.m)+'.xlsx';
   XLSX.writeFile(wb,fname,{bookType:'xlsx',cellStyles:true});
   aviso('✓ Excel descargado: '+fname);
