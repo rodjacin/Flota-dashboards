@@ -54,7 +54,7 @@ jobs:
           restore-keys: posiciones-
 
       - name: Datos privados de MushDrink (rodjacin/mushdrink-datos)
-        if: secrets.DATOS_TOKEN != ''
+        if: ${{ secrets.DATOS_TOKEN != '' }}
         uses: actions/checkout@v4
         with:
           repository: rodjacin/mushdrink-datos
@@ -63,11 +63,11 @@ jobs:
           fetch-depth: 60
 
       - name: Enlazar mushdrink/ con los datos privados
-        if: secrets.DATOS_TOKEN != ''
+        if: ${{ secrets.DATOS_TOKEN != '' }}
         run: rm -rf mushdrink && ln -s .datos/mushdrink mushdrink && ls -la mushdrink/
 
       - name: Actualizar dashboard MushDrink (Raw data del día anterior)
-        if: secrets.DATOS_TOKEN != '' && secrets.KOMETA_EMAIL != ''
+        if: ${{ secrets.DATOS_TOKEN != '' && secrets.KOMETA_EMAIL != '' }}
         continue-on-error: true
         env:
           KOMETA_EMAIL: ${{ secrets.KOMETA_EMAIL }}
@@ -89,7 +89,7 @@ jobs:
           echo "Dashboard MushDrink actualizado para $DIA"
 
       - name: Publicar datos MushDrink en repo privado
-        if: secrets.DATOS_TOKEN != ''
+        if: ${{ secrets.DATOS_TOKEN != '' }}
         continue-on-error: true
         working-directory: .datos
         run: |
