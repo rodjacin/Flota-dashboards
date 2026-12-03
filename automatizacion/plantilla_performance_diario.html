@@ -55,7 +55,8 @@
     <label for="fF">Fecha</label><select id="fF"></select>
     <label>Marca</label><div class="seg" id="fM"><button data-v="PLK">PLK</button><button data-v="BK">BK</button><button data-v="ALL">Todas</button></div>
     <span class="grow"></span>
-    <button class="btn" id="bDl" title="Descargar la tabla como imagen PNG">⤓ Descargar</button>
+    <button class="btn" id="bXl" title="Descargar tabla como Excel (.xlsx) con colores">⤓ Excel</button>
+    <button class="btn" id="bDl" title="Descargar la tabla como imagen PNG">⤓ Imagen</button>
     <button class="btn pri" id="bCp" title="Copia la tabla como imagen para pegarla en WhatsApp">⧉ Copiar</button>
   </div>
   <div class="msg" id="msg"></div>
@@ -181,6 +182,80 @@ function wrap(g,t,max){ const w=t.split(' '), L=[]; let cur=''; w.forEach(p=>{ c
 const aviso=t=>{ $('msg').textContent=t; clearTimeout(aviso.t); aviso.t=setTimeout(()=>$('msg').textContent='',6000); };
 const nombre=()=>'Performance diario '+st.f+(st.m==='ALL'?'':' '+st.m)+'.png';
 function descarga(blob){ const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=nombre(); document.body.appendChild(a); a.click(); setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},800); }
+// ---------- exportar Excel (.xlsx) con colores usando SheetJS ----------
+function hexToRgb(hex){hex=hex.replace('#','');const r=parseInt(hex.substring(0,2),16),g=parseInt(hex.substring(2,4),16),b=parseInt(hex.substring(4,6),16);return String(r).padStart(2,'0')+String(g).padStart(2,'0')+String(b).padStart(2,'0');}
+function rgbArrToHex(a){return a.map(x=>x.toString(16).padStart(2,'0')).join('');}
+function scaleHex(vals){
+  const sc=escala(vals);
+  return x=>{ const r=sc(x); if(!r) return null;
+    const m=r.bg.match(/rgb\((\d+),(\d+),(\d+)\)/); if(!m) return null;
+    return rgbArrToHex([+m[1],+m[2],+m[3]]); }; }
+function xlsCellStyle(fgHex,bold,align,numFmt){
+  const s={font:{name:'Calibri',sz:11},alignment:{horizontal:align||'left',vertical:'center',wrapText:false}};
+  if(bold) s.font.bold=true;
+  if(fgHex) s.fill={patternType:'solid',fgColor:{rgb:fgHex.toUpperCase()}};
+  if(numFmt) s.numFmt=numFmt;
+  return s;}
+function exportExcel(){
+  if(!ULT||!ULT.rows.length){aviso('Sin datos para exportar.');return;}
+  if(typeof XLSX==='undefined'){aviso('Cargando SheetJS…');return;}
+  const D=ULT;
+  const SC=COLS.map(c=>c.scale?scaleHex(D.rows.map(c.v)):null);
+  const HDR_BG='F28C28'; // naranja cabecera
+  const TOT_BG='E3F5F2'; // verde total
+  const AL_BG='FFF6F3';  // fondo fila alerta
+  const ws_data=[];
+  // fila cabecera
+  const hdrRow=COLS.map(c=>({v:c.h,s:xlsCellStyle(HDR_BG,true,c.cls==='n'?'left':'center')}));
+  ws_data.push(hdrRow);
+  // filas de datos
+  D.rows.forEach(r=>{
+    const al=alerta(r);
+    const row=COLS.map((c,i)=>{
+      const val=c.f(r);
+      const isAlert=c.alert&&c.alert(r);
+      let bg=null;
+      if(al) bg=AL_BG;
+      if(isAlert) bg=hexToRgb(c.acol);
+      else if(SC[i]){const h=SC[i](c.v(r));if(h) bg=h;}
+      const align=i===0?'left':'center';
+      const bold=i===0;
+      return {v:val,s:xlsCellStyle(bg,bold,align)};
+    });
+    ws_data.push(row);
+  });
+  // fila total
+  const totRow=COLS.map((c,i)=>({v:c.f(D.tot),s:xlsCellStyle(TOT_BG,true,i===0?'left':'center')}));
+  ws_data.push(totRow);
+  // crear hoja
+  const ws=XLSX.utils.aoa_to_sheet(ws_data.map(r=>r.map(c=>c.v)));
+  // aplicar estilos célula a célula
+  ws_data.forEach((row,ri)=>row.forEach((cell,ci)=>{
+    const addr=XLSX.utils.encode_cell({r:ri,c:ci});
+    if(ws[addr]) ws[addr].s=cell.s;
+  }));
+  // anchos de columna
+  ws['!cols']=[{wch:35},{wch:10},{wch:28},{wch:10},{wch:14},{wch:22},{wch:16}];
+  // altura de filas
+  const rowH=Array(ws_data.length).fill({hpx:22});
+  rowH[0]={hpx:26};
+  ws['!rows']=rowH;
+  const wb=XLSX.utils.book_new();
+  const sheetName='Performance '+st.f+(st.m==='ALL'?'':' '+st.m);
+  XLSX.utils.book_append_sheet(wb,ws,sheetName.substring(0,31));
+  const fname='Performance diario '+st.f+(st.m==='ALL'?'':' '+st.m)+'.xlsx';
+  XLSX.writeFile(wb,fname,{bookType:'xlsx',cellStyles:true});
+  aviso('✓ Excel descargado: '+fname);
+}
+$('bXl').onclick=()=>{
+  if(typeof XLSX!=='undefined'){exportExcel();return;}
+  const s=document.createElement('script');
+  s.src='https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js';
+  s.onload=()=>exportExcel();
+  s.onerror=()=>aviso('Error al cargar SheetJS. Revisa la conexión.');
+  document.head.appendChild(s);
+};
+
 $('bCp').onclick=async()=>{ const cv=imagen(); if(!cv) return; const blob=await new Promise(r=>cv.toBlob(r,'image/png'));
   try{ await navigator.clipboard.write([new ClipboardItem({'image/png':blob})]); aviso('✓ Tabla copiada como imagen: pégala en el chat de WhatsApp (Ctrl+V / Cmd+V).'); }
   catch(e){ const f=new File([blob],nombre(),{type:'image/png'});
