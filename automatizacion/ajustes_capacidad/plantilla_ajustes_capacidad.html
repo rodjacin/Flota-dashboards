@@ -303,7 +303,7 @@ const detalle0=(x,t)=>{const K=KT[t];const cap=x['cap'+K];
   return `${x.n} · ${dow(x.f)} ${fdm(x.f)} · ${TN[t]}\n${x.obs}`+(cap!=null?'\nCapacidad recomendada: '+cap:''); };
 const clase=(x,t)=>{const cap=x['cap'+KT[t]]; if(x.cerr) return 'v cz'; if(cap==null) return 'nd'; if(!BAS(x)) return 'v ds'; const m=blK(x,KT[t])==='M-1'?' m1':''; if(x['cr'+KT[t]]==='proy'||x['cr'+KT[t]]==='suelo') return 'v pj'+m; const a=x['a'+KT[t]]; return 'v'+(a===3?' r3':a===2?' r2':a===1?' r1':'')+m;};
 let ULT=[];
-function filtra(){return FILAS.filter(x=>(!S.sem||x.w===S.sem)&&(!S.coord||x.o===S.coord)&&(!S.marca||x.b===S.marca)&&(!S.q||(x.c+' '+x.n).toLowerCase().includes(S.q))&&(!S.ref||((x.aAl&&x.aAl>0)||(x.aCe&&x.aCe>0))));}
+function filtra(){return FILAS.filter(x=>(!S.sem||x.w===S.sem)&&(!S.coord||x.o===S.coord)&&(!S.marca||x.b===S.marca)&&(!S.q||(x.c+' '+x.n).toLowerCase().includes(S.q))&&(!S.ref||((x.aAl&&x.aAl>0)||(x.aCe&&x.aCe>0)||(x.aLn&&x.aLn>0))));}
 function pivote(L){const fechas=[...new Set(L.map(x=>x.f))].sort();const M=new Map();
   L.forEach(x=>{let r=M.get(x.c);if(!r){r={c:x.c,n:x.n,o:x.o,z:x.z,b:x.b,d:{}};M.set(x.c,r);}r.d[x.f]=x;});
   const rest=[...M.values()].sort((a,b)=>a.o.localeCompare(b.o,'es')||a.n.localeCompare(b.n,'es'));return {fechas,rest};}
