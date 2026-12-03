@@ -277,7 +277,6 @@ FECHAS.forEach(f=>{const d25=sim(f), cargado=D25.has(d25);
     // riders de MushDrink que entregaron en el tramo el mismo día de la semana anterior (solo para la tabla)
     { const g=addD(f,-7); x.dPrev=g; if(ult&&g<=ult){ const T=tramosM1(c,g)||[0,0,0]; x.prevAl=T[0]; x.prevCe=T[1]; x.prevLn=T[2]; } else { x.prevAl=null; x.prevCe=null; x.prevLn=null; } }
     FILAS.push(x); });});
-
 /* ---------- filtros ---------- */
 const SEMS=[...new Set(FECHAS.map(wk))];
 const rango=w=>{const fs=FECHAS.filter(f=>wk(f)===w);return fs[0].slice(8,10)+'/'+fs[0].slice(5,7)+'–'+fs[fs.length-1].slice(8,10)+'/'+fs[fs.length-1].slice(5,7);};
@@ -308,6 +307,10 @@ function filtra(){
     if(x.capAl!=null&&x.rAl!=null&&x.capAl>x.rAl) return true;
     if(x.capCe!=null&&x.rCe!=null&&x.capCe>x.rCe) return true;
     if(x.capLn!=null&&x.rLn!=null&&x.capLn>x.rLn) return true;
+    // cbXX = riders base + ajuste; puede ser mayor que capXX si la proyección lo redujo
+    if(x.cbAl!=null&&x.rAl!=null&&x.cbAl>x.rAl) return true;
+    if(x.cbCe!=null&&x.rCe!=null&&x.cbCe>x.rCe) return true;
+    if(x.cbLn!=null&&x.rLn!=null&&x.cbLn>x.rLn) return true;
     if(x.aAl&&x.aAl>0) return true;
     if(x.aCe&&x.aCe>0) return true;
     if(x.aLn&&x.aLn>0) return true;
