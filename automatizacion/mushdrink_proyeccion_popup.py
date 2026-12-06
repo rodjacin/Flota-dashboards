@@ -24,7 +24,7 @@ import json, os, re, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 J = lambda v: json.dumps(v, ensure_ascii=False, separators=(',', ':'))
 MARCA     = '/*__PROY_POPUP__*/'
-VERSION   = 'PROY_POPUP_V3'   # bump para re-aplicar si ya existía V1/V2
+VERSION   = 'PROY_POPUP_V4'   # bump para re-aplicar si ya existía V1/V2/V3
 
 CSS = """
   td.proy-orders{cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}
@@ -45,15 +45,25 @@ CSS = """
   #proyOv .proy-headers{display:flex;justify-content:flex-end;gap:16px;font-size:.8em;color:var(--muted,#888);padding-bottom:4px;border-bottom:1px solid var(--border,#e0e0e0);margin-bottom:2px}
   #proyOv .proy-hcol{min-width:52px;text-align:right}
   #proyOv .proy-row.proy-alerta .proy-label::after{content:' ⚠️';font-size:.85em}
+  #proyOv .proy-motos-row{background:rgba(0,0,0,.025);border-radius:4px;margin-top:-4px;padding:5px 8px}
+  #proyOv .proy-motos-label{font-weight:400;font-size:.87em;color:var(--muted,#666)}
+  #proyOv .proy-motos-val{font-weight:700;color:var(--accent,#2563eb)}
 """
 
-JS = MARCA + r"""/*PROY_POPUP_V3*/
-// Almuerzo: slots 26-31 (13:00-15:30), Cena: slots 40-45 (20:00-22:30)
+JS = MARCA + r"""/*PROY_POPUP_V4*/
 // En doc20: const A = { P: { 'YYYY-MM-DD': { 'codigoRest': [[slot, real, factor, proy, ?], ...] } } }
-const PROY_FRANJAS = [
+// slot = hora*2  (slot 26=13:00, slot 40=20:00, slot 4=02:00)
+// factor (índice 2) = moteros proyectados esa media hora
+// proy   (índice 3) = pedidos proyectados esa media hora
+// Franjas normales vs LN (nombre termina en " LN")
+const PROY_FRANJAS_NORMAL = [
   {id:'almuerzo', label:'ALMUERZO', slots:[26,27,28,29,30,31], horas:'13:00–16:00'},
   {id:'cena',     label:'CENA',     slots:[40,41,42,43,44,45], horas:'20:00–23:00'},
 ];
+const PROY_FRANJAS_LN = [
+  {id:'ln', label:'LATE NIGHT', slots:[4,5,6,7], horas:'02:00–04:00'},
+];
+function proyFranjas(name){ return /\bLN$/i.test((name||'').trim()) ? PROY_FRANJAS_LN : PROY_FRANJAS_NORMAL; }
 function proyGetA(){
   try{
     const docs=window.parent&&window.parent.MD_DOCS;
@@ -70,30 +80,32 @@ function proyGetA(){
     return JSON.parse(d.slice(start,i));
   }catch(e){ return null; }
 }
-function proyCalc(A, fecha, code){
+function proyCalc(A, fecha, code, name){
   const P=A&&A.P&&A.P[fecha];
   if(!P) return null;
   const datos=P[String(code)]||P[code];
   if(!datos) return null;
-  return PROY_FRANJAS.map(f=>{
+  return proyFranjas(name).map(f=>{
     const filas=datos.filter(r=>f.slots.includes(r[0]));
     const real=filas.reduce((s,r)=>s+r[1],0);
     const proy=filas.reduce((s,r)=>s+(r[3]||0),0);
-    return {id:f.id,label:f.label,horas:f.horas,real,proy,
+    // factor = moteros proyectados por media hora; tomamos el máximo de la franja
+    const motosProy=filas.length ? Math.max(...filas.map(r=>r[2]||0)) : null;
+    return {id:f.id,label:f.label,horas:f.horas,real,proy,motosProy,
       dev: proy>0 ? Math.round((real-proy)/proy*100) : null};
   });
 }
 // Devuelve {alerta:bool, titulo:string} para el icono en la columna
-function proyAlerta(A, fecha, code){
+function proyAlerta(A, fecha, code, name){
   if(!A||!fecha) return {alerta:false,titulo:''};
-  const franjas=proyCalc(A,fecha,code);
+  const franjas=proyCalc(A,fecha,code,name);
   if(!franjas) return {alerta:false,titulo:''};
   const alertas=franjas.filter(f=>f.dev!==null&&f.dev>10);
   if(!alertas.length) return {alerta:false,titulo:''};
   const txt=alertas.map(f=>`${f.label}: +${f.dev}% sobre proyección`).join(' · ');
   return {alerta:true,titulo:txt};
 }
-function proyOpen(title, code, fecha){
+function proyOpen(title, code, fecha, name){
   let ov=document.getElementById('proyOv');
   if(!ov){
     ov=document.createElement('div'); ov.id='proyOv'; ov.className='avhd-ov';
@@ -110,7 +122,7 @@ function proyOpen(title, code, fecha){
     ov.classList.add('on'); return;
   }
   const A=proyGetA();
-  const franjas=A?proyCalc(A,fecha,code):null;
+  const franjas=A?proyCalc(A,fecha,code,name):null;
   if(!A){
     bd.innerHTML='<p class="proy-no-data">No se pudo leer los datos de proyección (pestaña 20).</p>';
     ov.classList.add('on'); return;
@@ -138,7 +150,20 @@ function proyOpen(title, code, fecha){
           <div class="proy-num"><b>${f.real}</b></div>
           <div class="proy-num">${fmtDev(f.dev)}</div>
         </div>
-      </div>`).join('');
+      </div>`+
+      (f.motosProy!=null?`
+      <div class="proy-row proy-motos-row">
+        <div>
+          <div class="proy-label proy-motos-label">↳ Moteros proyectados</div>
+          <div class="proy-subhead">pico de la franja</div>
+        </div>
+        <div class="proy-nums">
+          <div class="proy-num proy-motos-val">${f.motosProy}</div>
+          <div class="proy-num">—</div>
+          <div class="proy-num">—</div>
+        </div>
+      </div>`:'')
+    ).join('');
   ov.classList.add('on');
 }
 // Actualiza iconos ⚠️ en las celdas proy-orders según proyección cargada
@@ -180,15 +205,17 @@ NUEVO_CLICK = (
     "    const A=proyGetA();\n"
     "    tb.querySelectorAll('td.proy-orders').forEach(td=>{\n"
     "      const code=td.dataset.c;\n"
+    "      const rr=out.find(x=>String(x.code)===code);\n"
+    "      const rname=rr?rr.name:'';\n"
     "      if(A&&fecha){\n"
-    "        const {alerta,titulo}=proyAlerta(A,fecha,code);\n"
+    "        const {alerta,titulo}=proyAlerta(A,fecha,code,rname);\n"
     "        let ico=td.querySelector('.proy-warn');\n"
     "        if(alerta){ if(!ico){ico=document.createElement('span');ico.className='proy-warn';ico.textContent='⚠️';td.appendChild(ico);} ico.title=titulo; }\n"
     "        else { if(ico) ico.remove(); }\n"
     "      }\n"
     "      td.onclick=()=>{\n"
     "        const r=out.find(x=>String(x.code)===td.dataset.c);\n"
-    "        if(r) proyOpen(r.name+' · Proyección vs real',r.code,fecha||null);\n"
+    "        if(r) proyOpen(r.name+' · Proyección vs real',r.code,fecha||null,r.name);\n"
     "      };\n"
     "    });\n"
     "  })();\n"
