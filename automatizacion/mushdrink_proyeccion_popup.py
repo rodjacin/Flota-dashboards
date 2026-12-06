@@ -1,0 +1,189 @@
+#!/usr/bin/env python3
+"""
+MushDrink · popup «Proyección vs Real» en la columna «Nº total pedidos» de «Operativa restaurantes» (docs[3]).
+
+Al pulsar el número de pedidos de un restaurante, aparece un popup con:
+  · ALMUERZO (13:00–16:00): pedidos proyectados vs reales y % desviación
+  · CENA     (20:00–23:00): pedidos proyectados vs reales y % desviación
+
+Los datos de proyección vienen de docs[20] («Proyección vs mes anterior»), accesible
+vía window.parent.MD_DOCS[20] desde dentro del iframe de doc3.
+
+Solo aparece el popup cuando hay exactamente una fecha seleccionada en el filtro.
+Si no hay proyección para esa fecha/restaurante, se muestra un mensaje claro.
+
+Se ejecuta en cada actualización diaria (mushdrink_dia.py lo llama al final) y se puede
+lanzar también de forma independiente:
+    python3 automatizacion/mushdrink_proyeccion_popup.py [mushdrink/index.html]
+"""
+import json, os, re, sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+J = lambda v: json.dumps(v, ensure_ascii=False, separators=(',', ':'))
+MARCA = '/*__PROY_POPUP__*/'
+
+CSS = """
+  td.proy-orders{cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}
+  td.proy-orders:hover{color:var(--accent)}
+  #proyOv .avhd-box{max-width:480px}
+  #proyOv .proy-row{display:flex;justify-content:space-between;align-items:baseline;padding:8px 0;border-bottom:1px solid var(--border,#e0e0e0)}
+  #proyOv .proy-row:last-child{border-bottom:none}
+  #proyOv .proy-label{font-weight:600;font-size:.95em}
+  #proyOv .proy-nums{display:flex;gap:16px;font-variant-numeric:tabular-nums;font-size:.93em}
+  #proyOv .proy-num{text-align:right;min-width:52px}
+  #proyOv .proy-dev{font-size:.85em;padding:2px 6px;border-radius:4px;min-width:52px;text-align:center}
+  #proyOv .proy-dev.pos{background:rgba(220,53,69,.12);color:#c82333}
+  #proyOv .proy-dev.neg{background:rgba(40,167,69,.12);color:#1e7e34}
+  #proyOv .proy-dev.ok{background:rgba(0,0,0,.06);color:var(--fg,#333)}
+  #proyOv .proy-no-data{color:var(--muted,#888);font-style:italic;padding:12px 0;text-align:center}
+  #proyOv .proy-subhead{font-size:.8em;color:var(--muted,#888);margin-top:2px}
+  #proyOv .proy-headers{display:flex;justify-content:flex-end;gap:16px;font-size:.8em;color:var(--muted,#888);padding-bottom:4px;border-bottom:1px solid var(--border,#e0e0e0);margin-bottom:2px}
+  #proyOv .proy-hcol{min-width:52px;text-align:right}
+"""
+
+JS = MARCA + r"""/*PROY_POPUP_V1*/
+// Almuerzo: slots 26-31 (13:00-15:30), Cena: slots 40-45 (20:00-22:30)
+// En doc20: const A = { P: { 'YYYY-MM-DD': { 'codigoRest': [[slot, real, factor, proy, ?], ...] } } }
+const PROY_FRANJAS = [
+  {id:'almuerzo', label:'ALMUERZO', slots:[26,27,28,29,30,31], horas:'13:00–16:00'},
+  {id:'cena',     label:'CENA',     slots:[40,41,42,43,44,45], horas:'20:00–23:00'},
+];
+function proyGetA(){
+  try{
+    const docs=window.parent&&window.parent.MD_DOCS;
+    if(!docs||!docs[20]) return null;
+    const d=docs[20], m=d.match(/const A=(\{)/);
+    if(!m) return null;
+    return JSON.parse(d.slice(d.indexOf(m[0])+6).match(/^(\{[\s\S]*?\})\s*;/m)?.[1]||'null');
+  }catch(e){ return null; }
+}
+function proyCalc(A, fecha, code){
+  const P=A&&A.P&&A.P[fecha];
+  if(!P) return null;
+  const datos=P[String(code)]||P[code];
+  if(!datos) return null;
+  return PROY_FRANJAS.map(f=>{
+    const filas=datos.filter(r=>f.slots.includes(r[0]));
+    const real=filas.reduce((s,r)=>s+r[1],0);
+    const proy=filas.reduce((s,r)=>s+(r[3]||0),0);
+    return {id:f.id,label:f.label,horas:f.horas,real,proy,
+      dev: proy>0 ? Math.round((real-proy)/proy*100) : null};
+  });
+}
+function proyOpen(title, code, fecha){
+  let ov=document.getElementById('proyOv');
+  if(!ov){
+    ov=document.createElement('div'); ov.id='proyOv'; ov.className='avhd-ov';
+    ov.innerHTML='<div class="avhd-box"><div class="avhd-hd"><b id="proyT"></b><span id="proyS"></span><button id="proyX">Cerrar</button></div><div class="avhd-bd" id="proyBd"></div></div>';
+    document.body.appendChild(ov);
+    ov.addEventListener('click',e=>{if(e.target===ov||e.target.id==='proyX')ov.classList.remove('on');});
+    document.addEventListener('keydown',e=>{if(e.key==='Escape')ov.classList.remove('on');});
+  }
+  document.getElementById('proyT').textContent=title;
+  document.getElementById('proyS').textContent='';
+  const bd=document.getElementById('proyBd');
+  if(!fecha){
+    bd.innerHTML='<p class="proy-no-data">Selecciona una fecha concreta en el filtro para ver la proyección.</p>';
+    ov.classList.add('on'); return;
+  }
+  const A=proyGetA();
+  const franjas=A?proyCalc(A,fecha,code):null;
+  if(!A){
+    bd.innerHTML='<p class="proy-no-data">No se pudo leer los datos de proyección (pestaña 20).</p>';
+    ov.classList.add('on'); return;
+  }
+  if(!franjas){
+    bd.innerHTML=`<p class="proy-no-data">Sin proyección disponible para este restaurante el ${fecha.slice(8)}/${fecha.slice(5,7)}.</p>`;
+    ov.classList.add('on'); return;
+  }
+  const fmtDev=d=>{
+    if(d===null) return '<span class="proy-dev ok">—</span>';
+    const cls=d>5?'pos':d<-5?'neg':'ok';
+    const sign=d>0?'+':'';
+    return `<span class="proy-dev ${cls}">${sign}${d}%</span>`;
+  };
+  bd.innerHTML=
+    `<div class="proy-headers"><span class="proy-hcol">Proyec.</span><span class="proy-hcol">Real</span><span class="proy-hcol">Desv.</span></div>`+
+    franjas.map(f=>`
+      <div class="proy-row">
+        <div>
+          <div class="proy-label">${f.label}</div>
+          <div class="proy-subhead">${f.horas}</div>
+        </div>
+        <div class="proy-nums">
+          <div class="proy-num">${f.proy}</div>
+          <div class="proy-num"><b>${f.real}</b></div>
+          <div class="proy-num">${fmtDev(f.dev)}</div>
+        </div>
+      </div>`).join('');
+  ov.classList.add('on');
+}
+"""
+
+# Ancla: la celda nOrders tal como aparece en el render() de doc3
+ANCLA_TD = '`<td class="sep">${int(r.nOrders)}</td>`'
+# Nueva celda con data-c y data-d para activar el popup al hacer click
+NUEVA_TD  = ('`<td class="sep proy-orders" data-c="${r.code}" '
+             'data-d="${F&&F.date&&F.date.value||\'\'}" '
+             'title="Pulsa para ver proyección vs real de almuerzo y cena">'
+             '${int(r.nOrders)}</td>`')
+
+# Ancla para enlazar el click de las celdas (añadir justo antes del bloque de avhd)
+ANCLA_CLICK = "  tb.querySelectorAll('td.avhd').forEach("
+NUEVO_CLICK  = ("  tb.querySelectorAll('td.proy-orders').forEach(td=>{\n"
+                "    td.onclick=()=>{\n"
+                "      const r=out.find(x=>String(x.code)===td.dataset.c);\n"
+                "      if(r) proyOpen(r.name+' · Proyección vs real',r.code,td.dataset.d||null);\n"
+                "    };\n"
+                "  });\n")
+
+
+def parchea(doc):
+    """Añade el popup de proyección a doc3. Idempotente: si ya existe MARCA no vuelve a parchear."""
+    if MARCA in doc:
+        return doc, False   # ya parcheado, nada que hacer
+
+    # Verificar anclas
+    for ancla, nombre in [(ANCLA_TD, 'td nOrders'), (ANCLA_CLICK, 'click avhd')]:
+        n = doc.count(ancla)
+        if n != 1:
+            sys.exit(f'mushdrink_proyeccion_popup: ancla "{nombre}" encontrada {n} veces (esperaba 1):\n  {ancla[:80]}')
+
+    # 1. CSS
+    doc = doc.replace('</style>', CSS + '</style>', 1)
+
+    # 2. JS: insertar antes de /*__AVHD__*/  (o antes de /*__PIN_OPERATIVA__*/ si AVHD no existe)
+    for marca_ref in ('/*__AVHD__*/', '/*__PIN_OPERATIVA__*/'):
+        if marca_ref in doc:
+            doc = doc.replace(marca_ref, JS + '\n' + marca_ref, 1)
+            break
+    else:
+        # fallback: insertar al final del primer <script>
+        doc = doc.replace('</script>', JS + '\n</script>', 1)
+
+    # 3. Celda TD clickable
+    doc = doc.replace(ANCLA_TD, NUEVA_TD, 1)
+
+    # 4. Listener de click (antes del bloque avhd)
+    doc = doc.replace(ANCLA_CLICK, NUEVO_CLICK + ANCLA_CLICK, 1)
+
+    return doc, True
+
+
+def main():
+    p = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, '..', 'mushdrink', 'index.html')
+    h = open(p, encoding='utf-8').read()
+    i0 = h.index('const DOCS=') + len('const DOCS=')
+    docs, e0 = json.JSONDecoder().raw_decode(h[i0:])
+
+    docs[3], nuevo = parchea(docs[3])
+
+    body = "[" + ",\n".join(json.dumps(x, ensure_ascii=False).replace('</', '<\\/') for x in docs) + "]"
+    open(p, 'w', encoding='utf-8').write(h[:i0] + body + h[i0 + e0:])
+
+    estado = 'popup añadido' if nuevo else 'ya estaba aplicado (sin cambios)'
+    print(f'mushdrink_proyeccion_popup: {estado} · doc3 Operativa restaurantes')
+
+
+if __name__ == '__main__':
+    main()
