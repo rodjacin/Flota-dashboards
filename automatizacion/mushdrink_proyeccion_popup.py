@@ -6,6 +6,9 @@ Al pulsar el número de pedidos de un restaurante, aparece un popup con:
   · ALMUERZO (13:00–16:00): pedidos proyectados vs reales y % desviación
   · CENA     (20:00–23:00): pedidos proyectados vs reales y % desviación
 
+Además, si el real supera la proyección >10% en ALMUERZO o CENA, aparece ⚠️
+junto al número de pedidos en la columna (título tooltip con el detalle).
+
 Los datos de proyección vienen de docs[20] («Proyección vs mes anterior»), accesible
 vía window.parent.MD_DOCS[20] desde dentro del iframe de doc3.
 
@@ -20,11 +23,13 @@ import json, os, re, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 J = lambda v: json.dumps(v, ensure_ascii=False, separators=(',', ':'))
-MARCA = '/*__PROY_POPUP__*/'
+MARCA     = '/*__PROY_POPUP__*/'
+VERSION   = 'PROY_POPUP_V3'   # bump para re-aplicar si ya existía V1/V2
 
 CSS = """
   td.proy-orders{cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}
   td.proy-orders:hover{color:var(--accent)}
+  td.proy-orders .proy-warn{font-size:.85em;margin-left:3px;cursor:pointer;vertical-align:middle}
   #proyOv .avhd-box{max-width:480px}
   #proyOv .proy-row{display:flex;justify-content:space-between;align-items:baseline;padding:8px 0;border-bottom:1px solid var(--border,#e0e0e0)}
   #proyOv .proy-row:last-child{border-bottom:none}
@@ -39,9 +44,10 @@ CSS = """
   #proyOv .proy-subhead{font-size:.8em;color:var(--muted,#888);margin-top:2px}
   #proyOv .proy-headers{display:flex;justify-content:flex-end;gap:16px;font-size:.8em;color:var(--muted,#888);padding-bottom:4px;border-bottom:1px solid var(--border,#e0e0e0);margin-bottom:2px}
   #proyOv .proy-hcol{min-width:52px;text-align:right}
+  #proyOv .proy-row.proy-alerta .proy-label::after{content:' ⚠️';font-size:.85em}
 """
 
-JS = MARCA + r"""/*PROY_POPUP_V1*/
+JS = MARCA + r"""/*PROY_POPUP_V3*/
 // Almuerzo: slots 26-31 (13:00-15:30), Cena: slots 40-45 (20:00-22:30)
 // En doc20: const A = { P: { 'YYYY-MM-DD': { 'codigoRest': [[slot, real, factor, proy, ?], ...] } } }
 const PROY_FRANJAS = [
@@ -52,9 +58,16 @@ function proyGetA(){
   try{
     const docs=window.parent&&window.parent.MD_DOCS;
     if(!docs||!docs[20]) return null;
-    const d=docs[20], m=d.match(/const A=(\{)/);
-    if(!m) return null;
-    return JSON.parse(d.slice(d.indexOf(m[0])+6).match(/^(\{[\s\S]*?\})\s*;/m)?.[1]||'null');
+    const d=docs[20];
+    const idx=d.indexOf('const A={');
+    if(idx<0) return null;
+    // Extraer el objeto completo contando llaves (evita regex lazy)
+    let start=idx+8, depth=0, i=start;
+    for(;i<d.length;i++){
+      if(d[i]==='{') depth++;
+      else if(d[i]==='}'){depth--; if(depth===0){i++;break;}}
+    }
+    return JSON.parse(d.slice(start,i));
   }catch(e){ return null; }
 }
 function proyCalc(A, fecha, code){
@@ -69,6 +82,16 @@ function proyCalc(A, fecha, code){
     return {id:f.id,label:f.label,horas:f.horas,real,proy,
       dev: proy>0 ? Math.round((real-proy)/proy*100) : null};
   });
+}
+// Devuelve {alerta:bool, titulo:string} para el icono en la columna
+function proyAlerta(A, fecha, code){
+  if(!A||!fecha) return {alerta:false,titulo:''};
+  const franjas=proyCalc(A,fecha,code);
+  if(!franjas) return {alerta:false,titulo:''};
+  const alertas=franjas.filter(f=>f.dev!==null&&f.dev>10);
+  if(!alertas.length) return {alerta:false,titulo:''};
+  const txt=alertas.map(f=>`${f.label}: +${f.dev}% sobre proyección`).join(' · ');
+  return {alerta:true,titulo:txt};
 }
 function proyOpen(title, code, fecha){
   let ov=document.getElementById('proyOv');
@@ -105,7 +128,7 @@ function proyOpen(title, code, fecha){
   bd.innerHTML=
     `<div class="proy-headers"><span class="proy-hcol">Proyec.</span><span class="proy-hcol">Real</span><span class="proy-hcol">Desv.</span></div>`+
     franjas.map(f=>`
-      <div class="proy-row">
+      <div class="proy-row${f.dev!==null&&f.dev>10?' proy-alerta':''}">
         <div>
           <div class="proy-label">${f.label}</div>
           <div class="proy-subhead">${f.horas}</div>
@@ -118,54 +141,135 @@ function proyOpen(title, code, fecha){
       </div>`).join('');
   ov.classList.add('on');
 }
+// Actualiza iconos ⚠️ en las celdas proy-orders según proyección cargada
+function proyActualizaIconos(){
+  const fecha=document.querySelector('[data-proy-fecha]')?.dataset?.proyFecha||'';
+  if(!fecha) return;
+  const A=proyGetA();
+  document.querySelectorAll('td.proy-orders').forEach(td=>{
+    const code=td.dataset.c;
+    const {alerta,titulo}=proyAlerta(A,fecha,code);
+    let ico=td.querySelector('.proy-warn');
+    if(alerta){
+      if(!ico){ ico=document.createElement('span'); ico.className='proy-warn'; ico.textContent='⚠️'; td.appendChild(ico); }
+      ico.title=titulo;
+    } else {
+      if(ico) ico.remove();
+    }
+  });
+}
 """
 
 # Ancla: la celda nOrders tal como aparece en el render() de doc3
 ANCLA_TD = '`<td class="sep">${int(r.nOrders)}</td>`'
-# Nueva celda con data-c y data-d para activar el popup al hacer click
-NUEVA_TD  = ('`<td class="sep proy-orders" data-c="${r.code}" '
-             'data-d="${F&&F.date&&F.date.value||\'\'}" '
-             'title="Pulsa para ver proyección vs real de almuerzo y cena">'
-             '${int(r.nOrders)}</td>`')
+
+# Nueva celda: muestra el número + icono ⚠️ dinámico si hay alerta
+# La lógica de alerta se calcula en el listener de click y en proyActualizaIconos()
+NUEVA_TD = ('`<td class="sep proy-orders" data-c="${r.code}" '
+            'title="Pulsa para ver proyección vs real de almuerzo y cena">'
+            '${int(r.nOrders)}</td>`')
 
 # Ancla para enlazar el click de las celdas (añadir justo antes del bloque de avhd)
 ANCLA_CLICK = "  tb.querySelectorAll('td.avhd').forEach("
-NUEVO_CLICK  = ("  tb.querySelectorAll('td.proy-orders').forEach(td=>{\n"
-                "    td.onclick=()=>{\n"
-                "      const r=out.find(x=>String(x.code)===td.dataset.c);\n"
-                "      if(r) proyOpen(r.name+' · Proyección vs real',r.code,td.dataset.d||null);\n"
-                "    };\n"
-                "  });\n")
+
+# Listener: click abre popup; también marca la fecha activa en la tabla para actualizaIconos
+NUEVO_CLICK = (
+    "  (function(){\n"
+    "    const fecha=F&&F.date&&F.date.value||'';\n"
+    "    tb.dataset.proyFecha=fecha;\n"
+    "    const A=proyGetA();\n"
+    "    tb.querySelectorAll('td.proy-orders').forEach(td=>{\n"
+    "      const code=td.dataset.c;\n"
+    "      if(A&&fecha){\n"
+    "        const {alerta,titulo}=proyAlerta(A,fecha,code);\n"
+    "        let ico=td.querySelector('.proy-warn');\n"
+    "        if(alerta){ if(!ico){ico=document.createElement('span');ico.className='proy-warn';ico.textContent='⚠️';td.appendChild(ico);} ico.title=titulo; }\n"
+    "        else { if(ico) ico.remove(); }\n"
+    "      }\n"
+    "      td.onclick=()=>{\n"
+    "        const r=out.find(x=>String(x.code)===td.dataset.c);\n"
+    "        if(r) proyOpen(r.name+' · Proyección vs real',r.code,fecha||null);\n"
+    "      };\n"
+    "    });\n"
+    "  })();\n"
+)
+
+
+def _strip_old(doc):
+    """Elimina el bloque JS de V1 si está presente, para sustituirlo por V2."""
+    # El JS V1 empieza con MARCA y termina justo antes de la siguiente marca de referencia
+    if MARCA not in doc:
+        return doc, False
+    # Detectar versión actual
+    version_actual = ''
+    m = re.search(r'/\*__PROY_POPUP__\*/\s*/\*(PROY_POPUP_V\d+)\*/', doc)
+    if m:
+        version_actual = m.group(1)
+    if version_actual == VERSION:
+        return doc, True   # ya es la versión correcta, nada que hacer
+    # Versión antigua: eliminar el bloque JS (desde MARCA hasta la siguiente /*__ marca */)
+    pat = re.compile(r'/\*__PROY_POPUP__\*/.*?(?=/\*__[A-Z])', re.DOTALL)
+    doc = pat.sub('', doc, count=1)
+    return doc, False
 
 
 def parchea(doc):
-    """Añade el popup de proyección a doc3. Idempotente: si ya existe MARCA no vuelve a parchear."""
-    if MARCA in doc:
-        return doc, False   # ya parcheado, nada que hacer
+    """Añade/actualiza el popup de proyección en doc3. Idempotente por versión."""
+    doc, ya_ok = _strip_old(doc)
+    if ya_ok:
+        return doc, False   # ya tiene la versión actual
 
-    # Verificar anclas
-    for ancla, nombre in [(ANCLA_TD, 'td nOrders'), (ANCLA_CLICK, 'click avhd')]:
-        n = doc.count(ancla)
-        if n != 1:
-            sys.exit(f'mushdrink_proyeccion_popup: ancla "{nombre}" encontrada {n} veces (esperaba 1):\n  {ancla[:80]}')
+    # Si strip eliminó la MARCA, ya no está; si nunca estuvo, tampoco
+    # Verificar anclas (pueden haberse parcheado antes: buscar NUEVA_TD como alternativa)
+    ancla_td_ok = ANCLA_TD in doc or 'proy-orders' in doc
+    ancla_click_ok = ANCLA_CLICK in doc
 
-    # 1. CSS
-    doc = doc.replace('</style>', CSS + '</style>', 1)
+    if not ancla_td_ok:
+        sys.exit('mushdrink_proyeccion_popup: ancla TD no encontrada')
+    if not ancla_click_ok:
+        sys.exit('mushdrink_proyeccion_popup: ancla click avhd no encontrada')
 
-    # 2. JS: insertar antes de /*__AVHD__*/  (o antes de /*__PIN_OPERATIVA__*/ si AVHD no existe)
+    # 1. CSS: sustituir bloque anterior si existe, o añadir
+    if 'td.proy-orders' in doc:
+        # Reemplazar el bloque CSS existente
+        doc = re.sub(r'td\.proy-orders\{.*?#proyOv \.proy-hcol\{[^}]+\}', CSS.strip(), doc, count=1, flags=re.DOTALL)
+    else:
+        doc = doc.replace('</style>', CSS + '</style>', 1)
+
+    # 2. JS: insertar antes de la siguiente marca de referencia
     for marca_ref in ('/*__AVHD__*/', '/*__PIN_OPERATIVA__*/'):
         if marca_ref in doc:
             doc = doc.replace(marca_ref, JS + '\n' + marca_ref, 1)
             break
     else:
-        # fallback: insertar al final del primer <script>
         doc = doc.replace('</script>', JS + '\n</script>', 1)
 
-    # 3. Celda TD clickable
-    doc = doc.replace(ANCLA_TD, NUEVA_TD, 1)
+    # 3. Celda TD: si ya tiene proy-orders (V1), reemplazar; si no, reemplazar ancla original
+    if 'proy-orders' in doc and ANCLA_TD not in doc:
+        # Reemplazar la celda V1 por V2 (que ya no lleva data-d inline)
+        old_td = ('`<td class="sep proy-orders" data-c="${r.code}" '
+                  'data-d="${F&&F.date&&F.date.value||\'\'}" '
+                  'title="Pulsa para ver proyección vs real de almuerzo y cena">'
+                  '${int(r.nOrders)}</td>`')
+        doc = doc.replace(old_td, NUEVA_TD, 1)
+    else:
+        doc = doc.replace(ANCLA_TD, NUEVA_TD, 1)
 
-    # 4. Listener de click (antes del bloque avhd)
-    doc = doc.replace(ANCLA_CLICK, NUEVO_CLICK + ANCLA_CLICK, 1)
+    # 4. Listener click: si ya tiene el bloque V1, reemplazarlo; si no, insertar
+    old_click_v1 = (
+        "  tb.querySelectorAll('td.proy-orders').forEach(td=>{\n"
+        "    td.onclick=()=>{\n"
+        "      const r=out.find(x=>String(x.code)===td.dataset.c);\n"
+        "      if(r) proyOpen(r.name+' · Proyección vs real',r.code,td.dataset.d||null);\n"
+        "    };\n"
+        "  });\n"
+    )
+    if old_click_v1 in doc:
+        doc = doc.replace(old_click_v1, NUEVO_CLICK, 1)
+    elif NUEVO_CLICK in doc:
+        pass  # ya tiene el click correcto (re-parcheo de CSS/JS solamente)
+    else:
+        doc = doc.replace(ANCLA_CLICK, NUEVO_CLICK + ANCLA_CLICK, 1)
 
     return doc, True
 
@@ -181,7 +285,7 @@ def main():
     body = "[" + ",\n".join(json.dumps(x, ensure_ascii=False).replace('</', '<\\/') for x in docs) + "]"
     open(p, 'w', encoding='utf-8').write(h[:i0] + body + h[i0 + e0:])
 
-    estado = 'popup añadido' if nuevo else 'ya estaba aplicado (sin cambios)'
+    estado = 'popup V2 aplicado (alerta ⚠️ añadida)' if nuevo else 'ya en versión actual (sin cambios)'
     print(f'mushdrink_proyeccion_popup: {estado} · doc3 Operativa restaurantes')
 
 
