@@ -55,6 +55,12 @@ jobs:
       - name: Enlazar mushdrink/ con los datos privados
         if: steps.chk.outputs.ok == '1'
         run: |
+          # Si index.html no está completo pero hay partes split, reconstruirlo
+          if [ ! -s .datos/mushdrink/index.html ] && ls .datos/mushdrink/index.partaa 2>/dev/null; then
+            echo "Reconstruyendo index.html desde partes..."
+            cat .datos/mushdrink/index.part* > .datos/mushdrink/index.html
+            echo "Reconstruido: $(wc -c < .datos/mushdrink/index.html) bytes"
+          fi
           test -s .datos/mushdrink/index.html || { echo "::error::Sin datos de MushDrink: no se publica"; exit 1; }
           rm -rf mushdrink && ln -s .datos/mushdrink mushdrink
 
