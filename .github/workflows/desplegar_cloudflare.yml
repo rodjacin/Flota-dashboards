@@ -55,8 +55,8 @@ jobs:
       - name: Enlazar mushdrink/ con los datos privados
         if: steps.chk.outputs.ok == '1'
         run: |
-          # Si index.html no está completo pero hay partes split, reconstruirlo
-          if [ ! -s .datos/mushdrink/index.html ] && ls .datos/mushdrink/index.partaa 2>/dev/null; then
+          # index.html no está en git (>100 MB). Se reconstruye desde las partes split.
+          if ls .datos/mushdrink/index.partaa 2>/dev/null; then
             echo "Reconstruyendo index.html desde partes..."
             cat .datos/mushdrink/index.part* > .datos/mushdrink/index.html
             echo "Reconstruido: $(wc -c < .datos/mushdrink/index.html) bytes"

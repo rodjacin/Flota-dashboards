@@ -104,6 +104,16 @@ jobs:
         run: |
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          # index.html supera 100 MB (límite de GitHub) y está en .gitignore.
+          # Se divide en partes de 25 MB; desplegar_cloudflare.yml las reconstruye.
+          if [ -f mushdrink/index.html ]; then
+            echo "Dividiendo index.html en partes de 25 MB..."
+            rm -f mushdrink/index.part*
+            split -b 25000000 mushdrink/index.html mushdrink/index.part
+            echo "Partes generadas: $(ls mushdrink/index.part* | wc -l)"
+          fi
+
           git add -A mushdrink
           if git diff --cached --quiet; then echo "Sin cambios en MushDrink."; exit 0; fi
           DIA=$(TZ=Europe/Madrid date -d "yesterday" +%Y-%m-%d)
