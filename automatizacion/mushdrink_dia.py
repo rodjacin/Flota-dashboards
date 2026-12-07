@@ -306,18 +306,16 @@ def main():
         v['restaurants'].sort(key=lambda r: r['code'])
         return v
     setv(3, 'DS', f_ds)
-    def f_avhd(v):
-        out = {}
-        for c in codes:
-            L = []
-            for _, o in by[c].sort_values('t_cre').iterrows():
-                ca = None if pd.isna(o.T_Acept) or pd.isna(o.T_enTienda) else [int(round(o.T_Acept * 60)), int(round(o.T_enTienda * 60))]
-                L.append([int(o.id) if pd.notna(o.id) else None, o.t_sol.strftime('%Y-%m-%d %H:%M:%S'),
-                          o.t_cre.strftime('%Y-%m-%d %H:%M:%S'), int(round(o.sol)), ca, int(round(o.tp)), int(round(o.pac))])
-            out[str(c)] = L
-        v[D] = out
-        return v
-    setv(3, 'AVHD', f_avhd)
+    # Build avhd_new: the new per-code dict for date D (AVHD lives outside DOCS)
+    avhd_new = {}
+    for c in codes:
+        L = []
+        for _, o in by[c].sort_values('t_cre').iterrows():
+            ca = None if pd.isna(o.T_Acept) or pd.isna(o.T_enTienda) else [int(round(o.T_Acept * 60)), int(round(o.T_enTienda * 60))]
+            L.append([int(o.id) if pd.notna(o.id) else None, o.t_sol.strftime('%Y-%m-%d %H:%M:%S'),
+                      o.t_cre.strftime('%Y-%m-%d %H:%M:%S'), int(round(o.sol)), ca, int(round(o.tp)), int(round(o.pac))])
+        avhd_new[str(c)] = L
+    # AVHD lives outside DOCS in a <script id="avhd-data"> element — updated separately below
     def f_hh(v):
         for c in codes: v['H'].setdefault(str(c), {})[D] = hhdata(by[c])
         v['dow'][D] = DOW; return v
@@ -400,16 +398,17 @@ def main():
         v['D'][D] = {str(c): [[r, int(n), RT.get(r, 0)] for r, n in y.groupby('Repartidor').size().items()]
                      for c, y in w[w.Estado == 'No Localizable'].groupby('rc')}
         v['generated'] = GEN; return v
-    setv(4, 'IL', f_il)
+    # IL tab (kIl=-1 in HTML, no dedicated tab exists): skip
+    # setv(22, 'IL', f_il)
 
-    # doc5 · Simulador (salidas reales de cocina)
+    # doc4 · Simulador (salidas reales de cocina)
     def f_sim(v):
         add_date(v['dates']); v['dow'][D] = DOW; v['week'][D] = WK
         v['R'][D] = {str(c): [z for s, n in wrap_slot(by[c].t_ong).value_counts().sort_index().items() for z in (int(s), int(n))] for c in codes}
         v['generated'] = GEN; return v
-    setv(5, 'SIM', f_sim)
+    setv(4, 'SIM', f_sim)
 
-    # doc6 · Pedidos por repartidor
+    # doc5 · Pedidos por repartidor
     def f_pr(v):
         add_date(v['dates']); v['dow'][D] = DOW; v['week'][D] = WK; R = {}
         for c in codes:
@@ -418,17 +417,17 @@ def main():
             for sl, y in x.groupby(wrap_slot(x.t_del)): fl += [int(sl), len(y), int(y.Repartidor.nunique())]
             R[str(c)] = fl
         v['R'][D] = R; v['generated'] = GEN; return v
-    setv(6, 'PR', f_pr)
+    setv(5, 'PR', f_pr)
 
-    # doc8 · Grafana / Kometa tiempos por estado (décimas de minuto)
+    # doc7 · Grafana / Kometa tiempos por estado (décimas de minuto)
     def f_km(v):
         add_date(v['dates']); v['dow'][D] = DOW; v['week'][D] = WK
         v['R'][D] = {str(c): [len(by[c]), int(round(by[c].pac.mean() / 6)), int(round(by[c].T_Acept.fillna(0).mean() * 10)),
                               int(round(by[c].T_enTienda.fillna(0).mean() * 10))] for c in codes}
         v['generated'] = GEN; return v
-    setv(8, 'KM', f_km)
+    setv(7, 'KM', f_km)
 
-    # doc9 · Nº pedidos/hora
+    # doc8 · Nº pedidos/hora
     def f_ec(v):
         add_date(v['dates']); v['dow'][D] = DOW; v['week'][D] = WK
         RI = {r: i for i, r in enumerate(v['riders'])}
@@ -441,9 +440,9 @@ def main():
             v['H'].setdefault(str(c), {})[D] = ec_h(raw[raw.rc == c], RI)
             v['names'].setdefault(str(c), NAME.get(c, str(c)))
         v['generated'] = GEN; return v
-    setv(9, 'EC', f_ec)
+    setv(8, 'EC', f_ec)
 
-    # doc10 · Horas valle (hora de entrega)
+    # doc9 · Horas valle (hora de entrega)
     def f_hv(v):
         add_date(v['dates']); v['dow'][D] = DOW
         RI = {r: 950000 + i for i, r in enumerate(sorted(set(w.Repartidor.dropna())))}
@@ -452,9 +451,9 @@ def main():
             v['H'].setdefault(str(c), {})[D] = [[int(h), len(y), sorted(RI[r] for r in set(y.Repartidor.dropna()))]
                                                  for h, y in x.groupby(x.t_del.dt.hour)]
         v['generated'] = GEN; return v
-    setv(10, 'PR', f_hv)
+    setv(9, 'PR', f_hv)
 
-    # doc12 · Agregadores
+    # doc11 · Agregadores
     if a.resumen:
         fr = [pd.read_excel(f, header=0, dtype=str) for f in a.resumen]
         rdf = pd.concat(fr, ignore_index=True)
@@ -475,7 +474,7 @@ def main():
             v['D'][D] = out; add_date(v['dates']); v['generated'] = GEN
             print(f'Agregadores: {len(x)} pedidos en {len(out)} restaurantes')
             return v
-        setv(12, 'AG', f_ag)
+        setv(11, 'AG', f_ag)
     else:
         print('Agregadores: sin «Resumen pedidos», no se toca.')
 
@@ -519,15 +518,15 @@ def main():
             return v
         setv(3, 'HHDATA', f_hh2)
 
-    # doc7 · Mapa (% >45 por restaurante y día)
-    d7 = docs[7]; m7 = re.search(r'const D=(?=\{"coords")', d7)
+    # doc6 · Mapa (% >45 por restaurante y día)
+    d7 = docs[6]; m7 = re.search(r'const D=(?=\{"coords")', d7)
     v7, e7 = json.JSONDecoder().raw_decode(d7[m7.end():]); L = v7['L']
     if D not in L['dates']:
         L['dates'].append(D); idx = len(L['dates']) - 1
         for r in ROWS: L['R'].setdefault(str(r['code']), []).extend([idx, r['orders'], r['late45']])
-    docs[7] = d7[:m7.end()] + J(v7) + d7[m7.end() + e7:]
+    docs[6] = d7[:m7.end()] + J(v7) + d7[m7.end() + e7:]
 
-    # doc15 · Agrupación de pedidos
+    # doc14 · Agrupación de pedidos
     def f_agr(v):
         add_date(v['dates']); v['dow'][D] = DOW; v['week'][D] = WK
         hk = lambda h: h + 24 if h < 7 else h; R = {}; T = {}; E = {}
@@ -537,14 +536,39 @@ def main():
             T[str(c)] = [z for (h, s), (n, l, r, e) in C for z in (int(h), int(s), int(round(r)))]
             E[str(c)] = [z for (h, s), (n, l, r, e) in C for z in (int(h), int(s), int(round(e)))]
         v['R'][D] = R; v.setdefault('T', {})[D] = T; v.setdefault('E', {})[D] = E; v['generated'] = GEN; return v
-    setv(15, 'AGR', f_agr)
-    # doc15 · Stacking (datos por pedido: rider, Aceptado, En camino)
+    setv(14, 'AGR', f_agr)
+    # doc14 · Stacking (datos por pedido: rider, Aceptado, En camino)
     sys.path.insert(0, HERE)
     from mushdrink_stacking import stk_set, pin_set
-    print(f'Stacking: {stk_set(docs, D, w)} pedidos con Aceptado y En camino')
-    print(f'PIN: {pin_set(docs, D, w)} pedidos con comprobación de recogida')
+    print(f'Stacking: {stk_set(docs, D, w, k=14)} pedidos con Aceptado y En camino')
+    print(f'PIN: {pin_set(docs, D, w, k=14)} pedidos con comprobación de recogida')
 
     out = html[:i0] + json.dumps(docs, ensure_ascii=False).replace('</', '<\\/') + html[i0 + e0:]
+
+    # Update avhd-data element (lives in docs[3] HTML string, encoded as JSON escape in `out`)
+    # In out, the element appears as: id=\"avhd-data\">\n{...}  (JSON-escaped)
+    avhd_marker = 'id=\\"avhd-data\\">\\n'
+    avhd_pos = out.find(avhd_marker)
+    if avhd_pos >= 0:
+        avhd_start = avhd_pos + len(avhd_marker)
+        # The JSON data is itself JSON-encoded inside a JSON string, so decode the outer JSON escape first
+        # Find the closing </script> tag in its JSON-encoded form (<\/script> inside the JSON string)
+        # Must search for the escaped form first — the raw </script> appears later in the outer HTML
+        avhd_end = out.find('<\\/script>', avhd_start)
+        if avhd_end < 0:
+            avhd_end = out.find('</script>', avhd_start)
+        # The content between avhd_start and avhd_end is JSON-escaped text; decode it
+        raw_json_escaped = out[avhd_start:avhd_end]
+        # It's a JSON string fragment — decode the escape sequences
+        raw_json = raw_json_escaped.replace('\\"', '"').replace('\\n', '\n').replace('\\\\', '\\')
+        avhd_v, _ = json.JSONDecoder().raw_decode(raw_json)
+        avhd_v[D] = avhd_new
+        new_json_escaped = json.dumps(avhd_v, ensure_ascii=False).replace('\\', '\\\\').replace('"', '\\"').replace('\n', '\\n')
+        out = out[:avhd_start] + new_json_escaped + out[avhd_end:]
+        print(f'AVHD actualizado: {len(avhd_new)} restaurantes para {D}')
+    else:
+        print('WARNING: avhd-data element not found in out, AVHD not updated')
+
     out = re.sub(r'<span class="updated">actualizado [0-9-]+</span>', f'<span class="updated">actualizado {GEN}</span>', out)
     open(a.html, 'w', encoding='utf-8').write(out)
     subprocess.run([sys.executable, os.path.join(HERE, 'mushdrink_sla_tramos.py'), a.html], check=True)

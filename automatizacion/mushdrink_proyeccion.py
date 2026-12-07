@@ -125,8 +125,35 @@ def referencia(d):
     return r + off, False
 
 
-def datos(docs, proy):
-    EC = getv(docs[9], "EC"); AV = getv(docs[3], "AVHD"); DS = getv(docs[3], "DS"); AGG = getv(docs[2], "AGG")
+def get_avhd_from_html(h):
+    """Read AVHD data from <script id="avhd-data"> element.
+    Works whether the element is in raw HTML or JSON-escaped inside a DOCS string.
+    """
+    import re as _re, json as _json
+    # Try raw form (real newline, e.g. in a standalone HTML file)
+    m = _re.search(r'id="avhd-data">\n', h)
+    if m:
+        v, _ = _json.JSONDecoder().raw_decode(h[m.end():])
+        return v
+    # Try JSON-escaped form (inside a JSON DOCS string: \" and \n as 2-char sequences)
+    m2 = h.find('id=\\"avhd-data\\">\\n')
+    if m2 >= 0:
+        start = m2 + len('id=\\"avhd-data\\">\\n')
+        end = h.find('<\\/script>', start)
+        if end < 0:
+            end = h.find('</script>', start)
+        raw_escaped = h[start:end]
+        raw_json = raw_escaped.replace('\\"', '"').replace('\\n', '\n').replace('\\\\', '\\')
+        return _json.JSONDecoder().raw_decode(raw_json)[0]
+    return None
+
+
+def datos(docs, proy, html=None):
+    EC = getv(docs[8], "EC")
+    AV = get_avhd_from_html(html) if html else None
+    if AV is None:
+        AV = getv(docs[3], "AVHD")  # fallback (may fail if AVHD=JSON.parse(...))
+    DS = getv(docs[3], "DS"); AGG = getv(docs[2], "AGG")
     # proyección por franja: P[fecha][code] = [[franja, pedidos, riders teóricos], …]
     P = {}
     for r in proy:
@@ -190,7 +217,7 @@ def datos(docs, proy):
                                round(a[5] / a[6] / 60, 1) if a[6] else None] for sl, a in d.items()} for c, d in acc.items()}
     # riders distintos que ENTREGARON pedidos en M-1 por tramo (hora de entrega, pestaña «Horas valle»):
     # TR[fecha_ref][code] = [almuerzo 13:00–16:00, cena 20:00–23:00]
-    HV = getv(docs[10], "PR") or {}; TR = {}
+    HV = getv(docs[9], "PR") or {}; TR = {}
     for fr in sorted({r["f"] for r in REF.values() if r["f"]}):
         for c, dd in (HV.get("H") or {}).items():
             L = dd.get(fr)
@@ -464,7 +491,7 @@ def main():
     h = open(a.html, encoding="utf-8").read()
     i0 = h.index("const DOCS=") + len("const DOCS=")
     docs, e0 = json.JSONDecoder().raw_decode(h[i0:])
-    data = datos(docs, proy)
+    data = datos(docs, proy, html=h)
     doc = html_doc(data)
     k = next((i for i, d in enumerate(docs) if d.startswith(MARCA)), None)
     if k is None:
