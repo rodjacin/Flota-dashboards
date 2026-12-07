@@ -47,7 +47,8 @@ def copy_site():
         src = os.path.join(ROOT, name)
         dst = os.path.join(DIST, name)
         if os.path.isdir(src):
-            shutil.copytree(src, dst, ignore=shutil.ignore_patterns('.*', '__pycache__'))
+            ignore = shutil.ignore_patterns('.*', '__pycache__', 'index.part*')
+            shutil.copytree(src, dst, ignore=ignore)
         else:
             shutil.copy2(src, dst)
 
