@@ -16,7 +16,28 @@ LIMIT = 20 * 1024 * 1024
 SKIP = {'.git', '.github', 'dist', 'automatizacion', 'node_modules', '__pycache__'}
 
 
+def reassemble_mushdrink():
+    """Si mushdrink/index.html no existe pero hay index.part* lo reconstruye."""
+    idx = os.path.join(ROOT, 'mushdrink', 'index.html')
+    if os.path.exists(idx):
+        return
+    parts = sorted(
+        os.path.join(ROOT, 'mushdrink', f)
+        for f in os.listdir(os.path.join(ROOT, 'mushdrink'))
+        if f.startswith('index.part')
+    )
+    if not parts:
+        raise FileNotFoundError('No se encontró mushdrink/index.html ni index.part*')
+    print(f'Reconstruyendo mushdrink/index.html desde {len(parts)} partes…')
+    with open(idx, 'wb') as out:
+        for p in parts:
+            with open(p, 'rb') as f:
+                shutil.copyfileobj(f, out)
+    print(f'  → {os.path.getsize(idx)/1e6:.1f} MB')
+
+
 def copy_site():
+    reassemble_mushdrink()
     if os.path.exists(DIST):
         shutil.rmtree(DIST)
     os.makedirs(DIST)
