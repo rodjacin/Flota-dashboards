@@ -1,0 +1,158 @@
+# Permite subir un CSV de Raw data de MushDrink manualmente desde GitHub Actions UI
+# y actualizar el dashboard sin necesidad de acceso técnico.
+#
+# Uso: Actions → "MushDrink · subir CSV" → Run workflow
+#   - fecha: día operativo en formato AAAA-MM-DD (p.ej. 2026-12-06)
+#   - csv_url: URL pública del CSV (p.ej. enlace de Google Drive compartido, Dropbox, etc.)
+#              O dejar vacío si ya hay un CSV en el runner (uso avanzado)
+#
+# Alternativa más cómoda: adjuntar el CSV como artifact en un workflow_dispatch con file input
+# (GitHub no soporta file upload nativo en workflow_dispatch, se usa URL pública o base64)
+#
+# SECRETOS NECESARIOS (ya configurados):
+#   DATOS_TOKEN   - token GitHub con acceso a rodjacin/mushdrink-datos
+
+name: "MushDrink · subir CSV"
+
+on:
+  workflow_dispatch:
+    inputs:
+      fecha:
+        description: "Día operativo (AAAA-MM-DD, p.ej. 2026-12-06)"
+        required: true
+        default: ""
+      csv_url:
+        description: "URL pública del CSV de Raw data (Google Drive, Dropbox, etc.)"
+        required: false
+        default: ""
+      csv_base64:
+        description: "CSV en base64 (alternativa a URL, para archivos pequeños <1MB)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: flota-dashboards
+  cancel-in-progress: false
+
+jobs:
+  actualizar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Validar inputs
+        id: chk
+        env:
+          FECHA: ${{ github.event.inputs.fecha }}
+          CSV_URL: ${{ github.event.inputs.csv_url }}
+          CSV_BASE64: ${{ github.event.inputs.csv_base64 }}
+        run: |
+          if [ -z "$FECHA" ]; then
+            echo "::error::Falta la fecha. Formato: AAAA-MM-DD"; exit 1
+          fi
+          # Validar formato fecha
+          if ! echo "$FECHA" | grep -qE '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'; then
+            echo "::error::Formato de fecha incorrecto. Usa AAAA-MM-DD (p.ej. 2026-12-06)"; exit 1
+          fi
+          echo "fecha=$FECHA" >> "$GITHUB_OUTPUT"
+          if [ -n "$CSV_URL" ]; then echo "fuente=url" >> "$GITHUB_OUTPUT"
+          elif [ -n "$CSV_BASE64" ]; then echo "fuente=base64" >> "$GITHUB_OUTPUT"
+          else echo "::error::Debes proporcionar csv_url o csv_base64"; exit 1
+          fi
+
+      - uses: actions/checkout@v4
+
+      - name: Datos privados (rodjacin/mushdrink-datos)
+        uses: actions/checkout@v4
+        with:
+          repository: rodjacin/mushdrink-datos
+          token: ${{ secrets.DATOS_TOKEN }}
+          path: .datos
+          fetch-depth: 60
+
+      - name: Enlazar mushdrink/
+        run: rm -rf mushdrink && ln -s .datos/mushdrink mushdrink
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Instalar librerías
+        run: pip install pandas xlrd openpyxl requests
+
+      - name: Descargar CSV desde URL
+        if: steps.chk.outputs.fuente == 'url'
+        env:
+          CSV_URL: ${{ github.event.inputs.csv_url }}
+        run: |
+          echo "Descargando CSV desde: $CSV_URL"
+          # Soporte para Google Drive (convertir enlace de compartir a descarga directa)
+          if echo "$CSV_URL" | grep -q "drive.google.com/file/d/"; then
+            FILE_ID=$(echo "$CSV_URL" | sed 's|.*drive.google.com/file/d/\([^/]*\).*|\1|')
+            CSV_URL="https://drive.google.com/uc?export=download&id=$FILE_ID"
+            echo "Google Drive file ID: $FILE_ID"
+          elif echo "$CSV_URL" | grep -q "drive.google.com/open\|drive.google.com/uc"; then
+            FILE_ID=$(echo "$CSV_URL" | sed 's|.*[?&]id=\([^&]*\).*|\1|')
+            CSV_URL="https://drive.google.com/uc?export=download&id=$FILE_ID"
+          fi
+          # Soporte para Dropbox (cambiar dl=0 por dl=1)
+          CSV_URL=$(echo "$CSV_URL" | sed 's/dl=0/dl=1/g; s/\?dl=0/?dl=1/g')
+
+          python3 -c "
+          import requests, sys
+          url = '$CSV_URL'
+          r = requests.get(url, allow_redirects=True, timeout=60)
+          r.raise_for_status()
+          with open('$RUNNER_TEMP/raw_data.csv', 'wb') as f:
+              f.write(r.content)
+          print(f'CSV descargado: {len(r.content)} bytes')
+          "
+          echo "Líneas en el CSV: $(wc -l < "$RUNNER_TEMP/raw_data.csv")"
+
+      - name: Decodificar CSV desde base64
+        if: steps.chk.outputs.fuente == 'base64'
+        env:
+          CSV_BASE64: ${{ github.event.inputs.csv_base64 }}
+        run: |
+          echo "$CSV_BASE64" | base64 -d > "$RUNNER_TEMP/raw_data.csv"
+          echo "CSV decodificado: $(wc -l < "$RUNNER_TEMP/raw_data.csv") líneas"
+
+      - name: Actualizar dashboard MushDrink
+        run: |
+          python3 automatizacion/mushdrink_dia.py "${{ steps.chk.outputs.fecha }}" \
+            --pedidos "$RUNNER_TEMP/raw_data.csv"
+          echo "Dashboard actualizado para ${{ steps.chk.outputs.fecha }}"
+
+      - name: Publicar en repo privado
+        working-directory: .datos
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if [ -f mushdrink/index.html ]; then
+            echo "Dividiendo index.html en partes..."
+            rm -f mushdrink/index.part*
+            split -b 25000000 mushdrink/index.html mushdrink/index.part
+            echo "Partes: $(ls mushdrink/index.part* | wc -l)"
+          fi
+
+          git add -A mushdrink
+          if git diff --cached --quiet; then
+            echo "Sin cambios en MushDrink."; exit 0
+          fi
+          git commit -q -m "MushDrink: día operativo ${{ steps.chk.outputs.fecha }} (CSV manual)"
+          for i in 1 2 3; do
+            git pull --rebase -q && git push -q && echo "Publicado en repo privado OK." && exit 0
+            sleep 15
+          done
+          echo "::error::No se pudo publicar en repo privado"; exit 1
+
+      - name: Lanzar publicación en Cloudflare
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh workflow run desplegar_cloudflare.yml --ref main
+          echo "Cloudflare deploy lanzado. Estará disponible en ~2 minutos."
+          echo "URL: https://flota-dashboards.kometadelivery.workers.dev/mushdrink/"
