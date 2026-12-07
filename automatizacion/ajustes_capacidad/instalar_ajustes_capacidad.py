@@ -137,6 +137,8 @@ def ajustar_aviso(docs):
               'for(const i of AVSC[D][c])if(L[i])L[i].sc=1;}}})();/*/AVSC*/')
     d = d[:j] + bloque + d[j:]
     reps = [
+        # inStore debe ser true cuando HAY cupo libre (pedido NO está en AVSC/sin_cupo)
+        ("oc.inStore=avscIdx.has(i);", "oc.inStore=!avscIdx.has(i);"),
         ("function avhdMean(list){ if(!list.length) return null; let s=0; for(const o of list) s+=o[3]; return s/list.length/60; }",
          "function avhdMean(list){ let s=0,n=0; for(const o of list){ if(o.sc) continue; s+=o[3]; n++; } return n?s/n/60:null; }"),
         ("if(o[3]>600) k++;", "if(o[3]>600&&!o.sc) k++;"),
