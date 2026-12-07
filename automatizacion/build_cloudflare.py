@@ -64,53 +64,59 @@ def externalize(doc, k, outdir):
 
 
 CHUNK = 12 * 1024 * 1024   # caracteres por trozo (< 25 MiB aun con acentos)
-SAFARI_SCRIPT_LIMIT = 900 * 1024  # Safari falla con scripts >~1MB en iframes srcdoc
+SAFARI_JSON_LIMIT = 500 * 1024  # Extraer consts JSON >= 500KB a application/json
 
 
 def fix_safari_doc(doc):
-    """Convierte constantes JSON grandes al inicio de <script> en <script type="application/json">.
-    Safari falla ejecutando scripts >~1MB en iframes srcdoc. Para cada script ejecutable
-    que empiece con 'const X = <JSON grande>' (opcionalmente precedido por un prefijo corto
-    de comentarios/marcadores, como /*__RM_FC_COLS__*/RM_FC_COLS_V1), extrae esa constante a:
-      <script type="application/json" id="__d_X">...</script>
-      <script>[prefijo]const X=JSON.parse(document.getElementById('__d_X').textContent); [resto]</script>
-    Si el script era solo esa constante, el segundo script queda mínimo."""
+    """Convierte TODAS las constantes JSON grandes dentro de <script> a <script type="application/json">.
+    Safari falla ejecutando scripts >~1MB en iframes srcdoc. Para cada <script> ejecutable
+    que contenga 'const X = <JSON grande>' (>= SAFARI_JSON_LIMIT), extrae cada constante a:
+      <script type="application/json" id="__d_X">JSON</script>
+    y reemplaza la asignación original por:
+      const X = JSON.parse(document.getElementById('__d_X').textContent);
+    Esto reduce el tamaño ejecutable del script a solo la lógica real."""
     dec = json.JSONDecoder()
-    cuts = []  # (script_open_start, prefix_text, json_const_start, json_end, name, script_close_end)
-    # Acepta un prefijo corto (<300 chars) de comentarios/identificadores antes del const
-    for m in re.finditer(
-        r'<script>((?:[^<]{0,300}?)(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*)',
-        doc
-    ):
-        json_start = m.end()
-        try:
-            _, json_end = dec.raw_decode(doc, json_start)
-        except (ValueError, json.JSONDecodeError):
+
+    # Encontrar todos los <script> ejecutables
+    for script_match in reversed(list(re.finditer(r'<script>(.*?)</script>', doc, re.DOTALL))):
+        script_content = script_match.group(1)
+        script_start = script_match.start()
+        script_end = script_match.end()
+
+        # Encontrar todas las constantes JSON grandes en este script
+        replacements = []  # (json_start_in_content, json_end_in_content, name, decl_start_in_content)
+        for m in re.finditer(r'(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*', script_content):
+            json_pos = m.end()
+            try:
+                _, json_end_pos = dec.raw_decode(script_content, json_pos)
+            except (ValueError, json.JSONDecodeError):
+                continue
+            json_size = json_end_pos - json_pos
+            if json_size < SAFARI_JSON_LIMIT:
+                continue
+            replacements.append((m.start(), m.end(), json_pos, json_end_pos, m.group(1)))
+
+        if not replacements:
             continue
-        if json_end - json_start < SAFARI_SCRIPT_LIMIT:
-            continue
-        script_close = doc.find('</script>', json_end)
-        if script_close < 0:
-            continue
-        # prefijo es todo lo que hay entre <script> y el inicio del JSON
-        prefix_text = m.group(1)[: m.group(1).rfind(m.group(2))]  # hasta antes del nombre
-        # mejor: todo entre <script> y json_start (incluye "const X =")
-        script_open_end = m.start() + len('<script>')
-        prefix_and_decl = doc[script_open_end: json_start]  # "/*...*/ const X = "
-        cuts.append((m.start(), prefix_and_decl, json_start, json_end, m.group(2), script_close + len('</script>')))
-    # Aplicar de atrás hacia adelante
-    for tag_start, prefix_and_decl, json_start, json_end, name, close_end in sorted(cuts, reverse=True):
-        eid = f'__d_{name}'
-        json_text = doc[json_start:json_end]
-        rest_of_script = doc[json_end:close_end - len('</script>')].lstrip(';').strip()
-        data_script = f'<script type="application/json" id="{eid}">{json_text}</script>'
-        # Mantener el prefijo (comentarios/marcadores) en el script ejecutable
-        parse_line = f'{prefix_and_decl}JSON.parse(document.getElementById(\'{eid}\').textContent);'
-        if rest_of_script:
-            exec_script = f'<script>{parse_line}\n{rest_of_script}</script>'
-        else:
-            exec_script = f'<script>{parse_line}</script>'
-        doc = doc[:tag_start] + data_script + exec_script + doc[close_end:]
+
+        # Construir nuevo contenido del script: reemplazar JSON inline por JSON.parse(getElementById)
+        # También recopilar los data scripts a insertar antes
+        data_scripts = []
+        new_content = script_content
+        # Aplicar de atrás hacia adelante para no invalidar posiciones
+        for decl_start, decl_end, json_start, json_end, name in sorted(replacements, reverse=True):
+            eid = f'__d_{name}'
+            json_text = script_content[json_start:json_end]
+            # Reemplazar el valor JSON por JSON.parse(...)
+            parse_expr = f'JSON.parse(document.getElementById(\'{eid}\').textContent)'
+            new_content = new_content[:json_start] + parse_expr + new_content[json_end:]
+            data_scripts.append(f'<script type="application/json" id="{eid}">{json_text}</script>')
+
+        # Los data scripts se ponen ANTES del script ejecutable
+        data_scripts_html = ''.join(reversed(data_scripts))
+        new_script = data_scripts_html + '<script>' + new_content + '</script>'
+        doc = doc[:script_start] + new_script + doc[script_end:]
+
     return doc
 
 
