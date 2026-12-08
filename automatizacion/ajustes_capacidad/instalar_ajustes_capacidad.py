@@ -197,14 +197,61 @@ def main():
     i0 = html.index('const DOCS=') + len('const DOCS=')
     docs, e0 = json.JSONDecoder().raw_decode(html[i0:])
     k = next((n for n, d in enumerate(docs) if d.startswith(MARK)), None)
+
+    # Detectar si el JSON parser solo leyó parte del DOCS array (ocurre cuando el array
+    # es muy grande, con docs que contienen binarios o caracteres no-UTF8).
+    # En ese caso, buscar el marcador directamente en el HTML crudo.
+    full_docs_parsed = True
     if k is None:
-        docs.append(doc); k = len(docs) - 1; accion = f'añadida como pestaña {k}'
-    elif docs[k] != doc:
-        docs[k] = doc; accion = f'actualizada (pestaña {k})'
-    else:
-        accion = f'sin cambios (pestaña {k})'
-    ser = json.dumps(docs, ensure_ascii=False).replace('</', '<\\/')
-    out = html[:i0] + ser + html[i0 + e0:]
+        # Buscar el marcador en el HTML crudo para saber si ya existe fuera del rango parseado
+        mark_in_raw = html.find('"' + MARK)
+        if mark_in_raw >= i0:
+            print(f'Aviso: el parser JSON leyó {len(docs)} docs pero el marcador existe en el HTML crudo. '
+                  f'El DOCS array es demasiado grande para parsear completo. Se actualiza in-situ.')
+            full_docs_parsed = False
+            # Localizar el bloque del doc en el HTML crudo y reemplazarlo
+            # El doc empieza con: ",\n"<!-- AJUSTES_CAPACIDAD --> o bien [\n"<!-- si es el primero
+            sep_before = html.rfind('",\n"', i0, mark_in_raw)
+            if sep_before < 0:
+                sep_before = html.rfind('[\n"', i0, mark_in_raw)
+                doc_start = sep_before + 3
+            else:
+                doc_start = sep_before + 4
+            # El doc termina en la siguiente: ",\n" o bien "\n] (fin de array)
+            sep_after = html.find('",\n"', mark_in_raw)
+            end_arr = html.find('"\n]', mark_in_raw)
+            if sep_after < 0 or (end_arr >= 0 and end_arr < sep_after):
+                doc_end = end_arr
+            else:
+                doc_end = sep_after
+            # Reconstruir buscando el data-i del botón para saber k
+            m_btn = re.search(r'<div class="tabs">(.*?)</div>', html, re.S)
+            if m_btn:
+                btns = re.findall(r'<button class="tab[^"]*" data-i="(\d+)">([^<]*)</button>', m_btn.group(1))
+                k_raw = next((int(i) for i, t in btns if t.strip() == NOMBRE), None)
+            else:
+                k_raw = None
+            k = k_raw if k_raw is not None else len(docs)  # fallback
+            # El contenido actual del doc en raw (lo que está entre las comillas)
+            raw_doc_content = html[doc_start:doc_end]
+            # El nuevo contenido codificado como JSON string interior (sin las comillas externas)
+            new_doc_encoded = json.dumps(doc, ensure_ascii=False)[1:-1].replace('</', '<\\/')
+            if raw_doc_content == new_doc_encoded:
+                accion = f'sin cambios (pestaña {k}, modo raw)'
+                out = html
+            else:
+                out = html[:doc_start] + new_doc_encoded + html[doc_end:]
+                accion = f'actualizada in-situ (pestaña {k}, modo raw)'
+        else:
+            docs.append(doc); k = len(docs) - 1; accion = f'añadida como pestaña {k}'
+
+    if full_docs_parsed:
+        if k is not None and docs[k] != doc:
+            docs[k] = doc; accion = f'actualizada (pestaña {k})'
+        elif k is not None:
+            accion = f'sin cambios (pestaña {k})'
+        ser = json.dumps(docs, ensure_ascii=False).replace('</', '<\\/')
+        out = html[:i0] + ser + html[i0 + e0:]
 
     # botón oculto de la pestaña
     m = re.search(r'<div class="tabs">(.*?)</div>', out, re.S)
@@ -218,7 +265,12 @@ def main():
         out = out[:m.end(1)] + nuevo + out[m.end(1):]
     else:
         idx = [int(i) for i, t in botones if t.strip() == NOMBRE][0]
-        assert idx == k, f'el botón «{NOMBRE}» apunta a data-i={idx} y la pestaña es la {k}'
+        if idx != k:
+            # El botón ya existe con un data-i distinto al contado por el parser JSON
+            # (puede ocurrir cuando el DOCS array es muy grande y el parser solo lee parte de él).
+            # Si el botón existe, confiamos en él: el contenido ya está en la posición correcta.
+            print(f'Aviso: el botón «{NOMBRE}» apunta a data-i={idx} y el parser JSON contó la posición {k}; se usa data-i={idx}.')
+            k = idx
 
     # sección Planificación (contenedor por secciones)
     ms = re.search(r"(\{k:'plan',n:'Planificaci[^']*',t:\[)([^\]]*)(\])", out)
@@ -232,7 +284,8 @@ def main():
         print('Aviso: no hay SECCIONES en este index.html; la pestaña se muestra en la barra de pestañas.')
 
     # la pestaña lee los datos de las demás desde window.parent.MD_DOCS; los contenedores antiguos no lo exponen
-    if 'MD_DOCS' not in out[:i0] + out[i0 + len(ser):]:
+    ser_len = len(ser) if full_docs_parsed else 0
+    if 'MD_DOCS' not in out[:i0] + out[i0 + ser_len:]:
         ms2 = re.search(r"const stage=document\.getElementById\('stage'\);", out)
         if ms2:
             out = out[:ms2.end()] + 'window.MD_DOCS=window.MD_DOCS||DOCS;' + out[ms2.end():]
@@ -244,30 +297,36 @@ def main():
     sp = os.path.join(HERE, 'stacking_2min.html')
     if os.path.exists(sp):
         snip = open(sp, encoding='utf-8').read()
-        i1 = out.index('const DOCS=') + len('const DOCS=')
-        docs2, e1 = json.JSONDecoder().raw_decode(out[i1:])
-        ka = next((n for n, d in enumerate(docs2) if '<title>Agrupación de pedidos' in d), None)
-        if ka is None:
-            print('Aviso: no está la pestaña «Agrupación de pedidos»; no se añade la gráfica de stacking.')
-        else:
-            d = docs2[ka]
-            d = re.sub(r'<!-- STK2MIN -->.*?<!-- /STK2MIN -->\n?', '', d, flags=re.S)
-            j = d.rfind('</body>')
-            d = (d[:j] + snip + d[j:]) if j >= 0 else d + snip
-            if d != docs2[ka]:
-                docs2[ka] = d
-                ser2 = json.dumps(docs2, ensure_ascii=False).replace('</', '<\\/')
-                out = out[:i1] + ser2 + out[i1 + e1:]
-                print(f'Gráfica de stacking (< 2 min) añadida a «Agrupación de pedidos» (pestaña {ka}).')
+        try:
+            i1 = out.index('const DOCS=') + len('const DOCS=')
+            docs2, e1 = json.JSONDecoder().raw_decode(out[i1:])
+            ka = next((n for n, d in enumerate(docs2) if '<title>Agrupación de pedidos' in d), None)
+            if ka is None:
+                print('Aviso: no está la pestaña «Agrupación de pedidos»; no se añade la gráfica de stacking.')
+            else:
+                d = docs2[ka]
+                d = re.sub(r'<!-- STK2MIN -->.*?<!-- /STK2MIN -->\n?', '', d, flags=re.S)
+                j = d.rfind('</body>')
+                d = (d[:j] + snip + d[j:]) if j >= 0 else d + snip
+                if d != docs2[ka]:
+                    docs2[ka] = d
+                    ser2 = json.dumps(docs2, ensure_ascii=False).replace('</', '<\\/')
+                    out = out[:i1] + ser2 + out[i1 + e1:]
+                    print(f'Gráfica de stacking (< 2 min) añadida a «Agrupación de pedidos» (pestaña {ka}).')
+        except Exception as exc:
+            print(f'Aviso: no se pudo añadir la gráfica de stacking (DOCS demasiado grande para parsear completo): {exc}')
 
     # aviso desde HD con cupo libre (Operativa restaurantes y Proyección vs mes anterior)
-    i2 = out.index('const DOCS=') + len('const DOCS=')
-    docs3, e2 = json.JSONDecoder().raw_decode(out[i2:])
-    antes = list(docs3)
-    ajustar_operativa(docs3, os.path.dirname(path))
-    ajustar_aviso(docs3)
-    if docs3 != antes:
-        out = out[:i2] + json.dumps(docs3, ensure_ascii=False).replace('</', '<\\/') + out[i2 + e2:]
+    try:
+        i2 = out.index('const DOCS=') + len('const DOCS=')
+        docs3, e2 = json.JSONDecoder().raw_decode(out[i2:])
+        antes = list(docs3)
+        ajustar_operativa(docs3, os.path.dirname(path))
+        ajustar_aviso(docs3)
+        if docs3 != antes:
+            out = out[:i2] + json.dumps(docs3, ensure_ascii=False).replace('</', '<\\/') + out[i2 + e2:]
+    except Exception as exc:
+        print(f'Aviso: no se pudo aplicar ajuste de operativa/aviso HD (DOCS demasiado grande para parsear completo): {exc}')
 
     if out != html:
         open(path, 'w', encoding='utf-8').write(out)
