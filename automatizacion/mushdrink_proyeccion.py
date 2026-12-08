@@ -149,7 +149,9 @@ def get_avhd_from_html(h):
 
 
 def datos(docs, proy, html=None):
-    EC = getv(docs[8], "EC")
+    EC = getv(docs[8], "EC") if len(docs) > 8 else None
+    if EC is None:
+        EC = {}  # fallback: nombres se tomará de DS/restaurants
     AV = get_avhd_from_html(html) if html else None
     if AV is None:
         AV = getv(docs[3], "AVHD")  # fallback (may fail if AVHD=JSON.parse(...))
