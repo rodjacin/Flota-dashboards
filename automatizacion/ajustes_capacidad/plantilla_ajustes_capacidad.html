@@ -2078,5 +2078,66 @@ window._incRenderRegistros = function() {
 })(); /* end PESTAÑAS UI */
 
 </script>
+<script>
+/* ===== PESTAÑAS UI: script independiente para garantizar ejecución aunque falle el script principal ===== */
+(function(){
+  /* Este script corre en un contexto separado, así que errores del script principal no lo afectan */
+  function _ensureTabBar() {
+    const h1 = document.querySelector('h1');
+    if (!h1 || document.getElementById('incTabBar')) return;
+    /* El incTabBar ya fue creado por el script principal si éste corrió sin errores.
+       Si no existe, re-crear la barra de pestañas con funcionalidad mínima. */
+    const TAB_S_ON  = 'padding:7px 16px;font-size:13px;font-weight:600;background:none;border:none;border-bottom:2px solid #2563eb;margin-bottom:-2px;color:#2563eb;cursor:pointer';
+    const TAB_S_OFF = 'padding:7px 16px;font-size:13px;font-weight:600;background:none;border:none;color:#6b7280;cursor:pointer';
+    const bar = document.createElement('div');
+    bar.id = 'incTabBar';
+    bar.style.cssText = 'display:flex;gap:0;border-bottom:2px solid #e5e7eb;margin-bottom:16px;margin-top:8px';
+    bar.innerHTML =
+      '<button id="incTabCap" style="' + TAB_S_ON  + '">Capacidad recomendada</button>' +
+      '<button id="incTabInc" style="' + TAB_S_OFF + '">Incentivos y metas</button>' +
+      '<button id="incTabFac" style="' + TAB_S_OFF + '">Facturación</button>' +
+      '<button id="incTabTar" style="' + TAB_S_OFF + '">Tarifa</button>';
+    h1.parentNode.insertBefore(bar, h1.nextSibling);
+
+    /* Secciones */
+    var tbAl = document.getElementById('tbAl');
+    var incSec = document.getElementById('incSec');
+    var facSec = document.getElementById('facSec');
+    var tarSec = document.getElementById('tarSec');
+
+    function showTab(which) {
+      if (tbAl)  tbAl.style.display  = which === 'cap' ? '' : 'none';
+      if (incSec) incSec.style.display = which === 'inc' ? '' : 'none';
+      if (facSec) facSec.style.display = which === 'fac' ? '' : 'none';
+      if (tarSec) tarSec.style.display = which === 'tar' ? '' : 'none';
+      var ids = { cap: 'incTabCap', inc: 'incTabInc', fac: 'incTabFac', tar: 'incTabTar' };
+      Object.entries(ids).forEach(function(e) {
+        var btn = document.getElementById(e[1]);
+        if (btn) btn.style = e[0] === which ? TAB_S_ON : TAB_S_OFF;
+      });
+    }
+
+    ['Cap','Inc','Fac','Tar'].forEach(function(t) {
+      var btn = document.getElementById('incTab' + t);
+      if (btn) btn.addEventListener('click', function() { showTab(t.toLowerCase()); });
+    });
+
+    /* Por defecto mostrar Capacidad */
+    showTab('cap');
+
+    /* Si hay función de render de Incentivos, llamarla */
+    if (typeof window._incRenderFn === 'function') {
+      var btn = document.getElementById('incTabInc');
+      if (btn) btn.addEventListener('click', function() {
+        var c = document.getElementById('incSec');
+        if (c) window._incRenderFn(c);
+      });
+    }
+  }
+
+  /* Ejecutar ahora (DOM ya está listo pues este script está al final del body) */
+  _ensureTabBar();
+})();
+</script>
 </body>
 </html>
