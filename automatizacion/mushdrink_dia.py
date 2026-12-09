@@ -139,6 +139,24 @@ def prep(w):
 
 
 # ----------------------------------------------------------------------------- cálculos por bloque
+def prioridad_hd(x, tol=120):
+    """Prioridad HD: [hora En camino, pedidos, fuera de orden, …]. Fuera de orden = al salir En camino hay otro pedido del
+    mismo restaurante solicitado más de `tol` s antes que sale más de `tol` s después (ver mushdrink_prioridad_hd.py)."""
+    import numpy as np
+    d = x[x.t_ong.notna() & x.t_sol.notna()]
+    oa = (d.t_sol - pd.Timestamp('2000-01-01')).dt.total_seconds().values
+    og = (d.t_ong - pd.Timestamp('2000-01-01')).dt.total_seconds().values
+    ok = (og > oa) & (og - oa <= 7200)
+    oa, og, hh = oa[ok], og[ok], d.t_ong.dt.hour.values[ok]
+    if not len(oa): return []
+    f = ((oa[None, :] < oa[:, None] - tol) & (og[None, :] > og[:, None] + tol)).any(axis=1)
+    out = []
+    for h in sorted(set(hh.tolist())):
+        m = hh == h
+        out += [int(h), int(m.sum()), int(f[m].sum())]
+    return out
+
+
 def ds_rows(w, date, REST):
     dt = pd.Timestamp(date); dow = dt.dayofweek; week = int(dt.isocalendar().week)
     teo = {r['code']: r.get('teoDays') for r in REST}
@@ -157,7 +175,7 @@ def ds_rows(w, date, REST):
                     "t2023": [int(x[m23].Repartidor.nunique()), int(m23.sum())], "k": 1,
                     "solSum": int(round(x.sol.sum())), "solN": n, "penSum": 0, "penN": n,
                     "pacSum": int(round(x.pac.sum())), "pacN": n, "tieSum": int(round(x.tie.sum())), "tieN": n,
-                    "tpSum": int(round(x.tp.sum())), "tpN": n})
+                    "tpSum": int(round(x.tp.sum())), "tpN": n, "pri": prioridad_hd(x)})
     return out
 
 
@@ -275,7 +293,9 @@ def main():
     docs, e0 = json.JSONDecoder().raw_decode(html[i0:])
 
     def setv(k, name, fn):
-        d = docs[k]; m = re.search(r'(?:const|let|var)\s+' + name + r'\s*=\s*', d)
+        d = docs[k] if k < len(docs) else ''; m = re.search(r'(?:const|let|var)\s+' + name + r'\s*=\s*', d)
+        if not m:   # pestaña retirada del panel (doc vacío) o constante ausente: se omite en lugar de abortar
+            print(f'  (omitido: doc {k} sin {name})'); return
         v, e = json.JSONDecoder().raw_decode(d[m.end():])
         docs[k] = d[:m.end()] + J(fn(v)) + d[m.end() + e:]
 
@@ -519,12 +539,16 @@ def main():
         setv(3, 'HHDATA', f_hh2)
 
     # doc6 · Mapa (% >45 por restaurante y día)
-    d7 = docs[6]; m7 = re.search(r'const D=(?=\{"coords")', d7)
-    v7, e7 = json.JSONDecoder().raw_decode(d7[m7.end():]); L = v7['L']
-    if D not in L['dates']:
-        L['dates'].append(D); idx = len(L['dates']) - 1
-        for r in ROWS: L['R'].setdefault(str(r['code']), []).extend([idx, r['orders'], r['late45']])
-    docs[6] = d7[:m7.end()] + J(v7) + d7[m7.end() + e7:]
+    if len(docs) > 6 and docs[6]:
+        d7 = docs[6]; m7 = re.search(r'const D=(?=\{"coords")', d7)
+        if m7:
+            v7, e7 = json.JSONDecoder().raw_decode(d7[m7.end():]); L = v7['L']
+            if D not in L['dates']:
+                L['dates'].append(D); idx = len(L['dates']) - 1
+                for r in ROWS: L['R'].setdefault(str(r['code']), []).extend([idx, r['orders'], r['late45']])
+            docs[6] = d7[:m7.end()] + J(v7) + d7[m7.end() + e7:]
+    else:
+        print('  (omitido: doc 6 Mapa no existe)')
 
     # doc14 · Agrupación de pedidos
     def f_agr(v):
@@ -540,8 +564,11 @@ def main():
     # doc14 · Stacking (datos por pedido: rider, Aceptado, En camino)
     sys.path.insert(0, HERE)
     from mushdrink_stacking import stk_set, pin_set
-    print(f'Stacking: {stk_set(docs, D, w, k=14)} pedidos con Aceptado y En camino')
-    print(f'PIN: {pin_set(docs, D, w, k=14)} pedidos con comprobación de recogida')
+    if len(docs) > 14 and docs[14]:
+        print(f'Stacking: {stk_set(docs, D, w, k=14)} pedidos con Aceptado y En camino')
+        print(f'PIN: {pin_set(docs, D, w, k=14)} pedidos con comprobación de recogida')
+    else:
+        print('  (omitido: doc 14 Agrupación/Stacking no existe)')
 
     out = html[:i0] + json.dumps(docs, ensure_ascii=False).replace('</', '<\\/') + html[i0 + e0:]
 
@@ -574,7 +601,10 @@ def main():
     subprocess.run([sys.executable, os.path.join(HERE, 'mushdrink_sla_tramos.py'), a.html], check=True)
     subprocess.run([sys.executable, os.path.join(HERE, 'mushdrink_pedidos_hora.py'), a.html], check=True)
     subprocess.run([sys.executable, os.path.join(HERE, 'mushdrink_alerta_agregadores.py'), a.html], check=True)
-    subprocess.run([sys.executable, os.path.join(HERE, 'mushdrink_pin_operativa.py'), a.html], check=True)
+    # la pestaña de agrupación/stacking (doc 14) ya no existe en el panel: si el PIN falla no se aborta la carga
+    r = subprocess.run([sys.executable, os.path.join(HERE, 'mushdrink_pin_operativa.py'), a.html])
+    if r.returncode: print('AVISO: mushdrink_pin_operativa.py falló (doc 14 ausente); se continúa')
+    subprocess.run([sys.executable, os.path.join(HERE, 'mushdrink_prioridad_hd.py'), a.html], check=True)
     subprocess.run([sys.executable, os.path.join(HERE, 'mushdrink_proyeccion.py'), a.html], check=True)
     subprocess.run([sys.executable, os.path.join(HERE, 'mushdrink_proyeccion_popup.py'), a.html], check=True)
     subprocess.run([sys.executable, os.path.join(HERE, 'mushdrink_alertas_meteo.py'), a.html], check=True)

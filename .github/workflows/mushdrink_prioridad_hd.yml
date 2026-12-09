@@ -1,0 +1,77 @@
+# Una sola vez (o cuando haga falta recalcular): rellena «Prioridad HD» de «Operativa restaurantes» con el histórico.
+# Consulta Grafana (secreto GRAFANA_TOKEN, variable GRAFANA_URL) y guarda mushdrink/prioridad_hd.json en el repo privado
+# rodjacin/mushdrink-datos; después añade la columna y rellena el panel. Los días nuevos los calcula mushdrink_dia.py.
+# A mano: Actions → "MushDrink · Prioridad HD histórico" → Run workflow (desde / hasta, AAAA-MM-DD).
+name: "MushDrink · Prioridad HD histórico"
+
+on:
+  workflow_dispatch:
+    inputs:
+      desde:
+        description: "Primer día operativo (AAAA-MM-DD)"
+        required: false
+        default: "2026-11-04"
+      hasta:
+        description: "Último día operativo (AAAA-MM-DD). Vacío = ayer"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: flota-dashboards
+  cancel-in-progress: false
+
+jobs:
+  prioridad:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Datos privados (rodjacin/mushdrink-datos)
+        uses: actions/checkout@v4
+        with:
+          repository: rodjacin/mushdrink-datos
+          token: ${{ secrets.DATOS_TOKEN }}
+          path: .datos
+          fetch-depth: 1
+
+      - name: Enlazar mushdrink/ con los datos privados
+        run: |
+          rm -rf mushdrink && ln -s .datos/mushdrink mushdrink
+          if ls mushdrink/index.partaa >/dev/null 2>&1; then cat mushdrink/index.part* > mushdrink/index.html; fi
+          ls -la mushdrink/
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Calcular el histórico en Grafana
+        env:
+          GRAFANA_TOKEN: ${{ secrets.GRAFANA_TOKEN }}
+          GRAFANA_URL: ${{ vars.GRAFANA_URL || 'https://grafana-mushdrinks.nexus-software.es' }}
+          DESDE: ${{ github.event.inputs.desde }}
+          HASTA: ${{ github.event.inputs.hasta }}
+        run: |
+          H="${HASTA:-$(TZ=Europe/Madrid date -d 'yesterday' +%F)}"
+          python3 automatizacion/mushdrink_prioridad_hd.py --backfill "${DESDE:-2026-11-04}" "$H" mushdrink/prioridad_hd.json
+
+      - name: Añadir columna y rellenar el panel
+        run: python3 automatizacion/mushdrink_prioridad_hd.py mushdrink/index.html mushdrink/prioridad_hd.json
+
+      - name: Publicar
+        working-directory: .datos
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          cd mushdrink && rm -f index.parta? && split -b 25000000 index.html index.part && cd ..
+          git add -A mushdrink
+          if git diff --cached --quiet; then echo "Sin cambios."; exit 0; fi
+          git commit -q -m "MushDrink: Prioridad HD (histórico, automático)"
+          for i in 1 2 3; do
+            git pull --rebase -q && git push -q && echo "Publicado OK." && exit 0
+            sleep 15
+          done
+          echo "No se pudo publicar"; exit 1
