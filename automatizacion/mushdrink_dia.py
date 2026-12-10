@@ -568,7 +568,9 @@ def main():
         print(f'Stacking: {stk_set(docs, D, w, k=14)} pedidos con Aceptado y En camino')
         print(f'PIN: {pin_set(docs, D, w, k=14)} pedidos con comprobación de recogida')
     else:
-        print('  (omitido: doc 14 Agrupación/Stacking no existe)')
+        print('  (doc 14 Agrupación/Stacking no existe: PIN directo del raw)')
+        from mushdrink_pin_operativa import pin_directo
+        print(f'PIN: {pin_directo(docs, D, w)} pedidos con comprobación de recogida')
 
     out = html[:i0] + json.dumps(docs, ensure_ascii=False).replace('</', '<\\/') + html[i0 + e0:]
 

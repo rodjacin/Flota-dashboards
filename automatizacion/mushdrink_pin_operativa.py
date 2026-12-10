@@ -101,6 +101,40 @@ def datos(docs):
     return {'R': stk['riders'], 'dates': pin['dates'], 'D': pin['D'], 'F': pin.get('F', {})}
 
 
+def pin_directo(docs, D, w):
+    """PIN del día D calculado directamente del raw (columna «T. COMPROBACIÓN DE RECOGIDA»), sin la pestaña de
+    Agrupación/Stacking (doc 14, ya eliminada). Actualiza PINR en docs[3]: R (riders), D[fecha], F[fecha]=5 y dates.
+    Formato por pedido (5 campos): rider, segundos de PIN, nº de pedido, Aceptado y En camino (s desde las 07:00)."""
+    import pandas as pd
+    if 'T_Comprob' not in w.columns or w.T_Comprob.notna().sum() == 0:
+        return 0
+    d = docs[3]
+    m = re.search(r'const PINR\s*=\s*', d)
+    if not m:
+        return 0
+    v, e = json.JSONDecoder().raw_decode(d[m.end():])
+    RI = {r: i for i, r in enumerate(v.get('R', []))}
+    x = w[w.Repartidor.notna() & w.T_Comprob.notna() & w.T_Acept.notna()]
+    t0 = pd.Timestamp(D) + pd.Timedelta(hours=7)
+    out = {}
+    for c, y in x.groupby('rc'):
+        L = []
+        for _, o in y.iterrows():
+            r = o.Repartidor
+            if r not in RI:
+                RI[r] = len(v['R']); v['R'].append(r)
+            acc = o.t_cre + pd.to_timedelta(o.pac, unit='s')
+            L += [RI[r], int(round(o.T_Comprob * 60)), int(o.id) if pd.notna(o.id) else 0,
+                  int((acc - t0).total_seconds()), int((o.t_ong - t0).total_seconds()) if pd.notna(o.t_ong) else 0]
+        out[str(int(c))] = L
+    v['D'][D] = out
+    v.setdefault('F', {})[D] = 5
+    if D not in v['dates']:
+        v['dates'].append(D); v['dates'].sort()
+    docs[3] = d[:m.end()] + J(v) + d[m.end() + e:]
+    return sum(len(L) // 5 for L in out.values())
+
+
 def parchea(doc, pinr):
     if MARCA in doc and 'PIN_OPERATIVA_V3' not in doc:
         # migrar el JS antiguo al nuevo (pop-up por pedido con stacking)
@@ -125,8 +159,15 @@ def main():
     h = open(p, encoding='utf-8').read()
     i0 = h.index('const DOCS=') + len('const DOCS=')
     docs, e0 = json.JSONDecoder().raw_decode(h[i0:])
-    pinr = datos(docs)
-    docs[3], nuevo = parchea(docs[3], pinr)
+    if len(docs) > 14 and docs[14]:
+        pinr = datos(docs)
+        docs[3], nuevo = parchea(docs[3], pinr)
+    else:
+        # sin pestaña de Agrupación/Stacking: PINR ya vive en docs[3] y lo actualiza pin_directo (mushdrink_dia.py)
+        m = re.search(r'const PINR\s*=\s*', docs[3])
+        if not m:
+            sys.exit('mushdrink_pin_operativa: no hay doc 14 ni PINR en docs[3]')
+        pinr, _ = json.JSONDecoder().raw_decode(docs[3][m.end():]); nuevo = False
     body = "[" + ",\n".join(json.dumps(x, ensure_ascii=False).replace("</", "<\\/") for x in docs) + "]"
     open(p, 'w', encoding='utf-8').write(h[:i0] + body + h[i0 + e0:])
     n = sum(len(L) // (5 if (pinr.get('F') or {}).get(f) == 5 else 2) for f, d in pinr['D'].items() for L in d.values())
