@@ -610,6 +610,7 @@ def main():
     subprocess.run([sys.executable, os.path.join(HERE, 'mushdrink_proyeccion.py'), a.html], check=True)
     subprocess.run([sys.executable, os.path.join(HERE, 'mushdrink_proyeccion_popup.py'), a.html], check=True)
     subprocess.run([sys.executable, os.path.join(HERE, 'mushdrink_pvol_real.py'), a.html], check=True)
+    subprocess.run([sys.executable, os.path.join(HERE, 'mushdrink_desv_forecast.py'), a.html], check=True)
     subprocess.run([sys.executable, os.path.join(HERE, 'mushdrink_alertas_meteo.py'), a.html], check=True)
 
 
