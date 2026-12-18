@@ -73,7 +73,12 @@ jobs:
           fetch-depth: 60
 
       - name: Enlazar mushdrink/
-        run: rm -rf mushdrink && ln -s .datos/mushdrink mushdrink
+        run: |
+          rm -rf mushdrink && ln -s .datos/mushdrink mushdrink
+          # el repo de datos guarda index.html partido en index.part* (index.html está en .gitignore): se reensambla
+          ls .datos/mushdrink/index.part* >/dev/null
+          cat .datos/mushdrink/index.part* > .datos/mushdrink/index.html
+          ls -la mushdrink/
 
       - uses: actions/setup-python@v5
         with:
