@@ -30,11 +30,11 @@ th:first-child,td:first-child{text-align:left;position:sticky;left:0;background:
 th:first-child{background:#F0F2F5}
 tr.tot td,td.tt{font-weight:700;background:#F8F9FB} td.zero{background:#FEE4E2;color:#B42318;font-weight:700}
 </style></head><body><div class="wrap">
-<div><h1>Pedidos por hora</h1><div class="sub">Pedidos por hora en que el cliente confirma, según el día de la semana. Solo pedidos entregados (incluidos «no localizable»).</div></div>
+<div><h1>Pedidos por hora</h1><div class="sub">Media de pedidos por hora en que el cliente confirma, según el día de la semana. Solo pedidos entregados (incluidos «no localizable»).</div></div>
 <div class="card filters">
 <label>Restaurante<select id="fR"></select></label>
 <label>Desde<input type="date" id="fA"></label><label>Hasta<input type="date" id="fB"></label>
-<label>Mostrar<select id="fM"><option value="t">Nº de pedidos</option><option value="m">Media por día</option><option value="z">% de días sin pedidos</option></select></label>
+<label>Mostrar<select id="fM"><option value="m">Media de pedidos por día</option><option value="z">% de días sin pedidos</option></select></label>
 </div>
 <div class="card"><table id="tab"></table></div>
 <div class="sub" id="nota"></div>
@@ -79,13 +79,13 @@ function render(){
   const cell=(ds,h)=>{const v=ds.map(d=>day[d][h]||0), s=v.reduce((x,y)=>x+y,0);
     if(!ds.length)return '<td>—</td>';
     if(mode==='z'){const z=v.filter(y=>!y).length; return `<td class="${z===ds.length?'zero':''}">${Math.round(100*z/ds.length)} %</td>`;}
-    return `<td class="${s?'':'zero'}">${f1(mode==='m'?s/ds.length:s)}</td>`;};
+    const x=s/ds.length; return `<td class="${s?'':'zero'}">${s&&x<0.05?'<0,1':f1(x)}</td>`;};
   const total=ds=>{const s=ds.reduce((x,d)=>x+Object.values(day[d]).reduce((p,q)=>p+q,0),0);
-    return `<td class="tt">${!ds.length?'—':f1(mode==='t'?s:s/ds.length)}</td>`;};
+    return `<td class="tt">${!ds.length?'—':f1(s/ds.length)}</td>`;};
   const hh=h=>String(h).padStart(2,'0');
-  $('tab').innerHTML=`<tr><th>Día (nº de días)</th>${hours.map(h=>`<th>${hh(h)}–${hh((h+1)%24)}</th>`).join('')}<th>${mode==='t'?'Total':'Pedidos/día'}</th></tr>`+
+  $('tab').innerHTML=`<tr><th>Día (nº de días)</th>${hours.map(h=>`<th>${hh(h)}–${hh((h+1)%24)}</th>`).join('')}<th>Pedidos/día</th></tr>`+
     rows.map(x=>`<tr><td>${x.n} (${x.ds.length})</td>${hours.map(h=>cell(x.ds,h)).join('')}${total(x.ds)}</tr>`).join('')+
-    `<tr class="tot"><td>Total (${Object.keys(day).length})</td>${hours.map(h=>cell(Object.keys(day),h)).join('')}${total(Object.keys(day))}</tr>`;
+    `<tr class="tot"><td>Media (${Object.keys(day).length})</td>${hours.map(h=>cell(Object.keys(day),h)).join('')}${total(Object.keys(day))}</tr>`;
   $('nota').textContent='En rojo, tramos sin ningún pedido. Los días sin ningún pedido en todo el día no se cuentan (cerrado o sin datos).';
 }
 ['fR','fA','fB','fM'].forEach(i=>$(i).onchange=render);
