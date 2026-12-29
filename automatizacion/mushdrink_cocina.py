@@ -37,6 +37,8 @@ button{font:inherit;font-size:13px;border:1px solid #E4E7EC;border-radius:8px;pa
 </style></head><body><div class="wrap">
 <div><h1>Cocina</h1><div class="sub">Aviso desde HD, tiempo Aceptado → En camino con un solo pedido y pedidos en los que cocina retiene.</div></div>
 <div class="card filters">
+<label>Buscar<input type="search" id="fQ" placeholder="Nombre o código" autocomplete="off"></label>
+<label>Tipo<select id="fK"><option value="">Todos</option><option value="BK">BK</option><option value="PLK">PLK</option></select></label>
 <label>Restaurante<select id="fR"></select></label>
 <label>Desde<input type="date" id="fA"></label><label>Hasta<input type="date" id="fB"></label>
 </div>
@@ -101,7 +103,15 @@ function dia(date){
 
 const opt=(v,t)=>{const o=document.createElement('option');o.value=v;o.textContent=t;return o;};
 const codes=[...new Set(DATES.flatMap(d=>Object.keys(AV[d])))].sort((a,b)=>String(NAME[a]||a).localeCompare(String(NAME[b]||b),'es'));
-$('fR').append(opt('','Todos'),...codes.map(c=>opt(c,(NAME[c]||'')+' · '+c)));
+const norm=t=>String(t).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
+function ok(c){                       // mismo criterio de tipo que «Operativa restaurantes»
+  const nm=String(NAME[c]||'').toUpperCase().trim(), k=$('fK').value, q=norm($('fQ').value);
+  if(k==='PLK'&&!nm.startsWith('PLK'))return false;
+  if(k==='BK'&&nm.includes('PLK'))return false;
+  return !q||norm(c+' '+(NAME[c]||'')).includes(q);
+}
+function fillR(){const cur=$('fR').value, L=codes.filter(ok);
+  $('fR').replaceChildren(opt('','Todos'),...L.map(c=>opt(c,(NAME[c]||'')+' · '+c))); $('fR').value=L.includes(cur)?cur:'';}
 $('fA').min=$('fB').min=DATES[0]; $('fA').max=$('fB').max=last; $('fA').value=$('fB').value=last;
 const nf=n=>n.toLocaleString('es-ES'), f1=v=>v.toLocaleString('es-ES',{minimumFractionDigits:1,maximumFractionDigits:1});
 const min=(s,n)=>n?f1(s/n/60)+' min':'—', pc=(a,b)=>b?f1(100*a/b)+' %':'—';
@@ -138,13 +148,13 @@ function render(){
   const sel=$('fR').value,a=$('fA').value||DATES[0],b=$('fB').value||last;
   const agg={}, T=[0,0,0,0,0,0,0,0,[],[]];
   for(const d of DATES){ if(d<a||d>b)continue; const day=dia(d);
-    for(const c in day){ if(sel&&c!==sel)continue; const key=sel?d:c; const t=agg[key]||(agg[key]=[0,0,0,0,0,0,0,0,[],[]]);
+    for(const c in day){ if((sel&&c!==sel)||!ok(c))continue; const key=sel?d:c; const t=agg[key]||(agg[key]=[0,0,0,0,0,0,0,0,[],[]]);
       day[c].forEach((v,i)=>{ if(i<8){t[i]+=v;T[i]+=v;} else for(const x of v){t[i].push(x);T[i].push(x);} }); } }
   const rows=Object.entries(agg);
   const lab=k=>sel?k.split('-').reverse().join('/'):(NAME[k]||k);
   rows.sort((x,y)=>sk<0?(sel?x[0]:lab(x[0])).localeCompare(sel?y[0]:lab(y[0]),'es')*dir:(COLS[sk][1](x[1])-COLS[sk][1](y[1]))*dir);
   $('hd').innerHTML=`<th data-k="-1">${sel?'Fecha':'Restaurante'}</th>`+COLS.map((c,i)=>`<th data-k="${i}">${c[0]}${i===sk?(dir<0?' ▼':' ▲'):''}</th>`).join('');
-  VIEW=[[sel?(NAME[sel]||sel):'Todos los restaurantes',T],...rows.map(([k,r])=>[sel?(NAME[sel]||sel)+' · '+lab(k):lab(k),r])];
+  VIEW=[[sel?(NAME[sel]||sel):($('fQ').value||$('fK').value)?'Restaurantes filtrados':'Todos los restaurantes',T],...rows.map(([k,r])=>[sel?(NAME[sel]||sel)+' · '+lab(k):lab(k),r])];
   const tr=(label,r,cls,n)=>`<tr class="${cls||''}"><td>${label}</td>${COLS.map((c,i)=>{const link=(i===2&&r[3])||(i===3&&r[5]); return `<td class="${i>=5?'key':''}${link?' link':''}"${link?` data-n="${n}" data-c="${i}"`:''}>${c[2](r)}</td>`;}).join('')}</tr>`;
   $('tb').innerHTML=rows.length?tr('Total',T,'tot',0)+rows.map(([k,r],j)=>tr(String(lab(k)).replace(/</g,'&lt;'),r,'',j+1)).join(''):'<tr><td colspan="8">Sin datos en este filtro.</td></tr>';
   document.querySelectorAll('#hd th').forEach(th=>th.onclick=()=>{const k=+th.dataset.k; if(k===sk)dir=-dir; else{sk=k;dir=k<0?1:-1;} render();});
@@ -154,6 +164,9 @@ $('nota').innerHTML=`<b>Aviso desde HD:</b> igual que en «Operativa restaurante
 <b>Cocina retiene:</b> pedido >45 min que esperó rider más de 6 min y, a los 6 min de crearse, al menos la mitad de los pedidos aceptados y sin salir de ese restaurante tenían al rider en tienda 8 min o más. El porcentaje es sobre los que esperaron rider. Es una reconstrucción: no hay registro de pedido listo.<br>
 Pulsa un tiempo subrayado para ver el detalle por pedido.<br>Datos desde el ${(DATES[0]||'').split('-').reverse().join('/')}.`;
 ['fR','fA','fB'].forEach(i=>$(i).onchange=render);
+$('fK').onchange=()=>{fillR();render();};
+$('fQ').oninput=()=>{fillR();render();};
+fillR();
 render();
 })();
 </script></body></html>"""
