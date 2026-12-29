@@ -6,7 +6,7 @@ La pestaña no guarda datos: lee en el navegador los de «Operativa restaurantes
 así que se actualiza sola con cada carga diaria. Instalador idempotente:
     python3 automatizacion/mushdrink_por_cluster.py [mushdrink/index.html]
 """
-import json, os, sys
+import json, os, re, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MARCA = '<!-- POR_CLUSTER -->'
@@ -116,29 +116,39 @@ fillR();render();
 </script></body></html>"""
 
 
-def main():
-    p = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, '..', 'mushdrink', 'index.html')
+def instalar(p, doc, marca, tab):
+    """Añade (o sustituye) la pestaña y la mete en la sección Restaurantes."""
     h = open(p, encoding='utf-8').read()
     i0 = h.index('const DOCS=') + len('const DOCS=')
     docs, e0 = json.JSONDecoder().raw_decode(h[i0:])
-    k = next((i for i, d in enumerate(docs) if d.startswith(MARCA)), None)
+    k = next((i for i, d in enumerate(docs) if d.startswith(marca)), None)
     nuevo = k is None
     if nuevo:
-        docs.append(DOC); k = len(docs) - 1
+        docs.append(doc); k = len(docs) - 1
     else:
-        docs[k] = DOC
+        docs[k] = doc
     body = json.dumps(docs, ensure_ascii=False).replace('</', '<\\/')
-    head, tail = h[:i0], h[i0 + e0:]
+    partes = [h[:i0], h[i0 + e0:]]
     if nuevo:
-        j = head.index('</div>', head.index('<div class="tabs">'))
-        head = head[:j] + f'<button class="tab" data-i="{k}">{TAB}</button>' + head[j:]
-    viejo = "t:['Operativa restaurantes','Pedidos por restaurante']"
-    con = f"t:['Operativa restaurantes','Pedidos por restaurante','{TAB}']"
-    head, tail = head.replace(viejo, con), tail.replace(viejo, con)
-    if con not in head + tail:
+        j = partes[0].index('</div>', partes[0].index('<div class="tabs">'))
+        partes[0] = partes[0][:j] + f'<button class="tab" data-i="{k}">{tab}</button>' + partes[0][j:]
+    sec = re.compile(r"(\{k:'rest',n:'Restaurantes',t:\[)([^\]]*)(\])")
+    hecho = False
+    for n, t in enumerate(partes):
+        m = sec.search(t)
+        if m:
+            hecho = True
+            if f"'{tab}'" not in m.group(2):
+                partes[n] = t[:m.end(2)] + f",'{tab}'" + t[m.end(2):]
+    if not hecho:
         print('AVISO: no se encontró la sección Restaurantes; la pestaña sale en «Otros»')
-    open(p, 'w', encoding='utf-8').write(head + body + tail)
-    print(f'mushdrink_por_cluster: pestaña {k}')
+    open(p, 'w', encoding='utf-8').write(partes[0] + body + partes[1])
+    print(f'pestaña «{tab}»: doc {k}')
+
+
+def main():
+    p = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, '..', 'mushdrink', 'index.html')
+    instalar(p, DOC, MARCA, TAB)
 
 
 if __name__ == '__main__':
