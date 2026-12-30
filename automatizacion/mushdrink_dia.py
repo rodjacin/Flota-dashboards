@@ -572,6 +572,12 @@ def main():
         from mushdrink_pin_operativa import pin_directo
         print(f'PIN: {pin_directo(docs, D, w)} pedidos con comprobación de recogida')
 
+    # doc3 · columna «Fraude» (En camino → Entregado < 3 min)
+    try:
+        from mushdrink_fraude import fraude_directo
+        print(f'Fraude: {fraude_directo(docs, D, w)} pedidos con menos de 3 min')
+    except (Exception, SystemExit) as ex:
+        print('AVISO: mushdrink_fraude falló; se continúa:', ex)
     out = html[:i0] + json.dumps(docs, ensure_ascii=False).replace('</', '<\\/') + html[i0 + e0:]
 
     # Update avhd-data element (lives in docs[3] HTML string, encoded as JSON escape in `out`)
