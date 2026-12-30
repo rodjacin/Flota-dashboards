@@ -1,0 +1,82 @@
+# Carga a mano la columna «Fraude» de días ya publicados, descargando el Raw data de Kometa.
+# Solo cambia los datos de Fraude. OJO: este repo es público, así que los registros no muestran datos de riders.
+name: "MushDrink · cargar Fraude (a mano)"
+
+on:
+  workflow_dispatch:
+    inputs:
+      desde:
+        description: "Primer día operativo (AAAA-MM-DD)"
+        required: true
+      hasta:
+        description: "Último día operativo (AAAA-MM-DD)"
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: flota-dashboards
+  cancel-in-progress: false
+
+jobs:
+  fraude:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Datos privados (rodjacin/mushdrink-datos)
+        uses: actions/checkout@v4
+        with:
+          repository: rodjacin/mushdrink-datos
+          token: ${{ secrets.DATOS_TOKEN }}
+          path: .datos
+
+      - name: Reensamblar index.html
+        run: cat .datos/mushdrink/index.part* > .datos/mushdrink/index.html
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Instalar librerías
+        run: pip install pandas xlrd openpyxl
+
+      - name: Cargar los días
+        env:
+          KOMETA_EMAIL: ${{ secrets.KOMETA_EMAIL }}
+          KOMETA_PASSWORD: ${{ secrets.KOMETA_PASSWORD }}
+          DESDE: ${{ github.event.inputs.desde }}
+          HASTA: ${{ github.event.inputs.hasta }}
+        run: |
+          D=$(date -d "$DESDE" +%F); FIN=$(date -d "$HASTA" +%F); ok=0; mal=""
+          while [[ ! "$D" > "$FIN" ]]; do
+            CSV="$RUNNER_TEMP/raw.csv"; LOG="$RUNNER_TEMP/log.txt"; rm -f "$CSV"
+            # la salida completa se guarda en un fichero temporal: solo se muestran las líneas de resumen
+            if python3 automatizacion/kometa_raw_data.py "$D" --salida "$CSV" >"$LOG" 2>&1 &&
+               python3 automatizacion/mushdrink_fraude.py .datos/mushdrink/index.html "$D" "$CSV" >"$LOG" 2>&1; then
+              grep '^mushdrink_fraude: ' "$LOG" || true; ok=$((ok+1))
+            else
+              echo "::warning::$D no se pudo cargar"; mal="$mal $D"
+            fi
+            rm -f "$CSV" "$LOG"
+            D=$(date -d "$D +1 day" +%F)
+          done
+          echo "Días cargados: $ok. Fallidos:${mal:- ninguno}"
+          [ "$ok" -gt 0 ]
+
+      - name: Publicar
+        working-directory: .datos
+        env:
+          DESDE: ${{ github.event.inputs.desde }}
+          HASTA: ${{ github.event.inputs.hasta }}
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          rm -f mushdrink/index.part*
+          split -b 25000000 mushdrink/index.html mushdrink/index.part
+          git add -A mushdrink
+          if git diff --cached --quiet; then echo "Sin cambios."; exit 0; fi
+          git commit -q -m "MushDrink: carga de Fraude $DESDE a $HASTA"
+          git push -q && echo "Publicado OK."
