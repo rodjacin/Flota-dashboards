@@ -159,7 +159,7 @@ def main():
     h = open(p, encoding='utf-8').read()
     i0 = h.index('const DOCS=') + len('const DOCS=')
     docs, e0 = json.JSONDecoder().raw_decode(h[i0:])
-    if len(docs) > 14 and docs[14]:
+    if len(docs) > 14 and docs[14] and 'const AGR' in docs[14]:
         pinr = datos(docs)
         docs[3], nuevo = parchea(docs[3], pinr)
     else:

@@ -564,7 +564,7 @@ def main():
     # doc14 · Stacking (datos por pedido: rider, Aceptado, En camino)
     sys.path.insert(0, HERE)
     from mushdrink_stacking import stk_set, pin_set
-    if len(docs) > 14 and docs[14]:
+    if len(docs) > 14 and docs[14] and 'const AGR' in docs[14]:
         print(f'Stacking: {stk_set(docs, D, w, k=14)} pedidos con Aceptado y En camino')
         print(f'PIN: {pin_set(docs, D, w, k=14)} pedidos con comprobación de recogida')
     else:
